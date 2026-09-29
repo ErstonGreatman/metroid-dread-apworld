@@ -1,0 +1,4 @@
+# Normalise line endings in the repository (LF), whatever the platform.
+* text=auto
+*.png binary
+*.ico binary

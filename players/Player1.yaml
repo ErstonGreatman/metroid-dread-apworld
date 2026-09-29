@@ -1,0 +1,17 @@
+name: Player1
+game: Metroid Dread
+
+Metroid Dread:
+  # ── Core settings ──────────────────────────────────────────────────────────
+  starting_missiles: 15       # missiles Samus starts with (1–30)
+  energy_per_tank: 100        # energy per Energy Tank (10–999); Samus starts with this minus 1
+  required_dna_count: 0       # Metroid DNA needed to reach final boss (0–12; 0 = skip DNA goal)
+
+  # ── Item shuffle ───────────────────────────────────────────────────────────
+  shuffle_pulse_radar: true       # true = shuffle into pool, false = start with it
+  shuffle_phantom_cloak: true
+  shuffle_screw_attack: true
+
+  # ── Multiworld ─────────────────────────────────────────────────────────────
+  death_link: false           # true = dying sends a death to all DeathLink players
+

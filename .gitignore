@@ -1,0 +1,39 @@
+# ── Python ────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+
+# ── Virtual environment ────────────────────────────────────────────────────────
+.venv/
+
+# ── Reference codebases ───────────────────────────────────────────────────────
+# Clone these locally; see setup instructions in the README.
+# Archipelago: https://github.com/ArchipelagoMW/Archipelago
+# Randovania:  https://github.com/randovania/randovania
+reference/
+
+# ── Generated output ──────────────────────────────────────────────────────────
+output/
+
+# ── Stray Archipelago files ───────────────────────────────────────────────────
+*.apdr
+*.archipelago
+*.apsave
+
+# ── Claude AI working files ───────────────────────────────────────────────────
+.claude/
+memory/
+MEMORY.md
+
+# ── IDE folders ──────────────────────────────────────────────────────────────
+.idea/
+.vscode/
+
+# ── Local config / logs ───────────────────────────────────────────────────────
+settings.local.json
+*.log
+
+# ── Build output (PyInstaller, packaged apworlds) ──────────────────────────────
+build/
+dist/
+*.apworld

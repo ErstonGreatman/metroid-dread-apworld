@@ -1,0 +1,316 @@
+"""
+Apply a Metroid Dread Archipelago patch (.apdr) to a game romfs dump,
+producing a Ryujinx-compatible mod folder.
+
+Requirements:
+  pip install open-dread-rando==2.20.1
+
+Usage:
+  python MetroidDreadPatcher.py <patch.apdr> --romfs <path/to/romfs> [--output <mods_dir>]
+
+The romfs path should be the extracted game romfs folder (contains folders such as
+actors/, gui/, maps/, etc.). In Ryujinx: right-click the game > Extract Data > RomFS.
+
+<mods_dir> is the emulator's mod folder for Metroid Dread (title 010093801237C000):
+  Ryujinx  %APPDATA%/Ryujinx/mods/contents/010093801237c000   (the default)
+  Eden     %APPDATA%/eden/load/010093801237C000
+open-dread-rando writes the mod into <mods_dir>/DreadRandovania/ (romfs/ and exefs/),
+including the exlaunch network mod the client talks to. Each patch replaces the
+previous one, so only one Dread seed is installed at a time.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import pathlib
+import sys
+from typing import Any
+
+# ---------------------------------------------------------------------------
+# Starting-item mapping: AP item name → {game_item_id: quantity}
+# Mirrors ITEM_PROGRESSION in MetroidDreadClient.py but structured as a dict
+# for patching (not delivery).
+# ---------------------------------------------------------------------------
+_STARTING_ITEM_IDS: dict[str, dict[str, int]] = {
+    "Charge Beam":         {"ITEM_WEAPON_CHARGE_BEAM": 1},
+    "Wide Beam":           {"ITEM_WEAPON_WIDE_BEAM": 1},
+    "Plasma Beam":         {"ITEM_WEAPON_PLASMA_BEAM": 1},
+    "Wave Beam":           {"ITEM_WEAPON_WAVE_BEAM": 1},
+    "Diffusion Beam":      {"ITEM_WEAPON_DIFFUSION_BEAM": 1},
+    "Grapple Beam":        {"ITEM_WEAPON_GRAPPLE_BEAM": 1},
+    "Missiles":            {"ITEM_WEAPON_MISSILE_MAX": 10},
+    "Super Missile":       {"ITEM_WEAPON_SUPER_MISSILE": 1},
+    "Ice Missile":         {"ITEM_WEAPON_ICE_MISSILE": 1},
+    "Storm Missile":       {"ITEM_MULTILOCKON": 1},
+    "Phantom Cloak":       {"ITEM_OPTIC_CAMOUFLAGE": 1},
+    "Flash Shift":         {"ITEM_GHOST_AURA": 1},
+    "Pulse Radar":         {"ITEM_SONAR": 1},
+    "Varia Suit":          {"ITEM_VARIA_SUIT": 1},
+    "Gravity Suit":        {"ITEM_GRAVITY_SUIT": 1},
+    "Morph Ball":          {"ITEM_MORPH_BALL": 1},
+    "Bomb":                {"ITEM_WEAPON_BOMB": 1},
+    "Cross Bomb":          {"ITEM_WEAPON_LINE_BOMB": 1},
+    "Power Bomb":          {"ITEM_WEAPON_POWER_BOMB": 1, "ITEM_WEAPON_POWER_BOMB_MAX": 2},
+    "Spider Magnet":       {"ITEM_MAGNET_GLOVE": 1},
+    "Speed Booster":       {"ITEM_SPEED_BOOSTER": 1},
+    "Spin Boost":          {"ITEM_DOUBLE_JUMP": 1},
+    "Space Jump":          {"ITEM_SPACE_JUMP": 1},
+    "Screw Attack":        {"ITEM_SCREW_ATTACK": 1},
+    "Slide":               {"ITEM_FLOOR_SLIDE": 1},
+    "Energy Tank":         {"ITEM_ENERGY_TANKS": 1},
+    "Energy Part":         {"ITEM_LIFE_SHARDS": 1},
+    "Missile Tank":        {"ITEM_WEAPON_MISSILE_MAX": 2},
+    "Missile+ Tank":       {"ITEM_WEAPON_MISSILE_MAX": 10},
+    "Power Bomb Tank":     {"ITEM_WEAPON_POWER_BOMB_MAX": 1},
+}
+
+# ---------------------------------------------------------------------------
+
+_ROOT             = pathlib.Path(__file__).parent.parent
+_PICKUP_DATA_PATH = _ROOT / "metroid_dread" / "pickup_data.json"
+MOD_NAME          = "DreadRandovania"   # folder open-dread-rando creates inside the mods dir
+
+
+def _load_pickup_data() -> dict[int, dict]:
+    raw = json.loads(_PICKUP_DATA_PATH.read_text(encoding="utf-8"))
+    return {int(k): v for k, v in raw.items()}
+
+
+def _build_starting_items(patch: dict) -> dict[str, int]:
+    slot_data = patch["slot_data"]
+    starting: dict[str, int] = {}
+
+    # The Missiles item always gives the configured starting count
+    starting["ITEM_WEAPON_MISSILE_MAX"] = slot_data["starting_missiles"]
+
+    # Precollected items (e.g. Pulse Radar when shuffle is off)
+    for item_name in patch.get("precollected_item_names", []):
+        if item_name == "Missiles":
+            continue  # already handled above
+        ids = _STARTING_ITEM_IDS.get(item_name, {})
+        for item_id, qty in ids.items():
+            starting[item_id] = starting.get(item_id, 0) + qty
+
+    return starting
+
+
+def _acquired_text(item: str, energy_per_tank: float) -> str:
+    """Dread's own pickup message for our items (as Randovania writes it)."""
+    expansions = {
+        "Missile Tank":    "Missile Tank acquired.\nMissile capacity increased by 2.",
+        "Missile+ Tank":   "Missile+ Tank acquired.\nMissile capacity increased by 10.",
+        "Power Bomb Tank": "Power Bomb Tank acquired.\nPower Bomb capacity increased by 1.",
+        "Energy Tank":     f"Energy Tank acquired.\nEnergy capacity increased by {energy_per_tank:g}.",
+        # immediate_energy_parts is on, so each part adds a quarter tank right away
+        "Energy Part":     f"Energy Part acquired.\nEnergy capacity increased by {energy_per_tank / 4:g}.",
+    }
+    return expansions.get(item, f"{item} acquired.")
+
+
+def _pickup_caption(pickup_entry: dict, player: int, energy_per_tank: float) -> str:
+    """The text shown when Samus collects the pickup."""
+    item = pickup_entry.get("ap_item_name")
+    if not item:
+        return "Archipelago Item"
+    if pickup_entry.get("ap_item_player") == player:
+        # The client then delivers the item without a second popup.
+        return _acquired_text(item, energy_per_tank)
+    return f"Found {pickup_entry['ap_item_player_name']}'s {item}."
+
+
+def _build_pickup_entry(pickup_entry: dict, game_meta: dict, player: int,
+                        energy_per_tank: float) -> dict[str, Any]:
+    """Build one open-dread-rando pickup entry for a remote (AP) pickup."""
+    pickup_type = game_meta["pickup_type"]
+
+    entry: dict[str, Any] = {
+        "pickup_type": pickup_type,
+        "caption": _pickup_caption(pickup_entry, player, energy_per_tank),
+        "resources": [[{"item_id": "ITEM_NONE", "quantity": 0}]],
+        "conditional_resources": [],
+        "convert": [],
+    }
+
+    if pickup_type == "actor":
+        actor_ref: dict[str, str] = {
+            "scenario": game_meta["scenario"],
+            "actor":    game_meta["actor"],
+        }
+        if "sublayer" in game_meta:
+            actor_ref["sublayer"] = game_meta["sublayer"]
+
+        entry["pickup_actor"] = actor_ref
+        entry["model"] = ["itemsphere"]
+        entry["map_icon"] = {
+            "custom_icon": {
+                "label": "AP",
+                "base_icon": "unknown",
+            }
+        }
+    else:
+        entry["pickup_lua_callback"] = {
+            "scenario": game_meta["scenario"],
+            "function": game_meta["callback"],
+            "args":     game_meta.get("callback_args", 0),
+        }
+        if pickup_type != "cutscene":
+            entry["pickup_actordef"]  = game_meta["actordef"]
+            entry["pickup_string_key"] = game_meta["string_key"]
+
+    return entry
+
+
+def _build_patch_data(patch: dict, pickup_data: dict[int, dict]) -> dict[str, Any]:
+    slot_data = patch["slot_data"]
+
+    pickups_list: list[dict] = []
+    for pickup_entry in patch["pickups"]:
+        idx = pickup_entry["pickup_index"]
+        game_meta = pickup_data.get(idx)
+        if game_meta is None:
+            print(f"  WARNING: no game metadata for pickup_index {idx}, skipping")
+            continue
+        pickups_list.append(_build_pickup_entry(pickup_entry, game_meta, patch["player"],
+                                                float(slot_data["energy_per_tank"])))
+
+    return {
+        "configuration_identifier": patch["layout_uuid"],
+        "layout_uuid":              patch["layout_uuid"],
+        # The vanilla start (Artaria - Intro Room - Start Point in Randovania's
+        # database). The actor must exist in the scenario, or the game crashes
+        # while loading into a new save.
+        "starting_location":        {"scenario": "s010_cave", "actor": "StartPoint0"},
+        "starting_items":           _build_starting_items(patch),
+        "starting_text":            [[]],
+        "pickups":                  pickups_list,
+        "elevators":                [],
+        "hints":                    patch.get("hints", []),   # Navigation Station (ADAM) hints
+        "text_patches":             {},
+        "spoiler_log":              {},
+        "cosmetic_patches": {
+            "config": {},
+            "lua": {
+                "custom_init": {
+                    "show_dna_in_hud": False,
+                    "enable_death_counter": False,
+                    "enable_room_name_display": "NEVER",
+                },
+                "camera_names_dict": {},
+            },
+            "shield_versions": {
+                "ice_missile":    "DEFAULT",
+                "diffusion_beam": "DEFAULT",
+                "storm_missile":  "DEFAULT",
+                "bomb":           "DEFAULT",
+                "cross_bomb":     "DEFAULT",
+                "power_bomb":     "DEFAULT",
+                "closed":         "DEFAULT",
+            },
+            "split_saves": False,
+        },
+        "energy_per_tank":          float(slot_data["energy_per_tank"]),
+        "immediate_energy_parts":   True,
+        "has_flash_upgrades":       False,
+        "has_speed_upgrades":       False,
+        "enable_remote_lua":        True,
+        # Same as Randovania with its network mod enabled: Ryujinx folder layout
+        # (<mods_dir>/DreadRandovania/{romfs,exefs}, also what Eden uses), and
+        # "romfs" output, which includes the exlaunch socket server in exefs/.
+        "mod_compatibility":        "ryujinx",
+        "mod_category":             "romfs",
+        "enable_logging":           False,
+        "skip_item_popups":         False,
+        # Damage per second in heated/cold rooms and lava. 0 would make them
+        # harmless; 20 is Randovania's default, which its logic (ours) assumes.
+        "constant_environment_damage": {"heat": 20, "cold": 20, "lava": 20},
+        "game_patches": {
+            "raven_beak_damage_table_handling": "consistent_low",
+            # These must match the Randovania preset the logic was exported from
+            # (tools/export_logic.py: starter preset), or logic and game disagree.
+            "remove_grapple_blocks_hanubia_shortcut":     True,
+            "remove_grapple_block_path_to_itorash":       True,
+            "default_x_released":  False,
+            "nerf_power_bombs":    True,
+            "warp_to_start":       True,   # warp home from any Save Station: the soft-lock escape hatch
+        },
+        "show_shields_on_minimap": True,
+        "door_patches":            [],
+        "tile_group_patches":      [],
+        "new_spawn_points":        [],
+        "mass_delete_actors":      {"to_remove": []},
+        "objective": {
+            "required_artifacts": slot_data["required_dna_count"],
+            "hints": patch.get("dna_hints", []),   # where each required Metroid DNA is
+        },
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Patch Metroid Dread for Archipelago multiworld."
+    )
+    parser.add_argument("patch", help="Path to the .apdr patch file")
+    parser.add_argument("--romfs", required=True,
+                        help="Path to the extracted Metroid Dread romfs folder")
+    parser.add_argument("--output", default=None,
+                        help="The emulator's mods folder for Metroid Dread "
+                             "(default: Ryujinx's, %%APPDATA%%/Ryujinx/mods/contents/010093801237c000)")
+    args = parser.parse_args()
+
+    patch_path = pathlib.Path(args.patch)
+    if not patch_path.exists():
+        sys.exit(f"Patch file not found: {patch_path}")
+
+    romfs_path = pathlib.Path(args.romfs)
+    if not romfs_path.exists():
+        sys.exit(f"romfs path not found: {romfs_path}")
+
+    patch = json.loads(patch_path.read_text(encoding="utf-8"))
+    print(f"Patch: {patch['player_name']} - seed {patch['seed']}")
+
+    if args.output:
+        mods_dir = pathlib.Path(args.output)
+    else:
+        mods_dir = (
+            pathlib.Path(os.environ.get("APPDATA", "~"))
+            / "Ryujinx" / "mods" / "contents" / "010093801237c000"
+        )
+    mods_dir.mkdir(parents=True, exist_ok=True)
+    mod_path = mods_dir / MOD_NAME
+    print(f"Output: {mod_path}")
+
+    pickup_data = _load_pickup_data()
+    patch_data  = _build_patch_data(patch, pickup_data)
+
+    try:
+        import open_dread_rando
+    except ImportError:
+        sys.exit(
+            "open-dread-rando is not installed.\n"
+            "Run: pip install open-dread-rando==2.20.1"
+        )
+
+    print("Running open-dread-rando...")
+
+    def progress(percent: float, msg: str) -> None:
+        print(f"  [{percent:5.1f}%] {msg}")
+
+    open_dread_rando.patch_with_status_update(
+        romfs_path,
+        mods_dir,
+        patch_data,
+        progress,
+    )
+
+    # Keep the generated configuration next to the mod, for debugging.
+    (mod_path / "patcher.json").write_text(json.dumps(patch_data, indent=2), encoding="utf-8")
+
+    print(f"\nDone! Mod installed at:\n  {mod_path}")
+    print("Make sure it is the only enabled Metroid Dread mod in your emulator.")
+    print("\nThen launch the game and connect the client:")
+    print(f'  python MetroidDreadClient.py --game-ip 127.0.0.1')
+
+
+if __name__ == "__main__":
+    main()

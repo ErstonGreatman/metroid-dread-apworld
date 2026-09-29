@@ -1,0 +1,777 @@
+{
+  "3": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "Item_EnergyTank001"
+  },
+  "12": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "Item_MissileTank003_1"
+  },
+  "31": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_005"
+  },
+  "4": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "Item_MissileTank001"
+  },
+  "17": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_001"
+  },
+  "19": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "item_powerbombtank_000"
+  },
+  "8": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "Item_MissileTank004"
+  },
+  "20": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_003"
+  },
+  "29": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "Item_MissileTank016"
+  },
+  "0": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "ItemSphere_ChargeBeam"
+  },
+  "5": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "Item_MissileTank002"
+  },
+  "13": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "Item_MissileTank009"
+  },
+  "138": {
+    "scenario": "s010_cave",
+    "pickup_type": "corpius",
+    "callback": "OnCorpiusDeath_CUSTOM",
+    "callback_args": 0,
+    "actordef": "actors/characters/scorpius/charclasses/scorpius.bmsad",
+    "string_key": "GUI_ITEM_ACQUIRED_OPTICAL_CAMO"
+  },
+  "9": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "Item_MissileTank005"
+  },
+  "11": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "Item_MissileTank007"
+  },
+  "30": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "item_missiletankplus_001"
+  },
+  "14": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "item_energytank_000"
+  },
+  "23": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "IT_VARIA_GEN_001"
+  },
+  "25": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "ItemSphere_GrappleBeam"
+  },
+  "139": {
+    "scenario": "s010_cave",
+    "pickup_type": "emmi",
+    "callback": "OnEmmyCaveDead",
+    "callback_args": 0,
+    "actordef": "actors/characters/emmycave/charclasses/emmycave.bmsad",
+    "string_key": "GUI_ITEM_ACQUIRED_SPIDER_MAGNET"
+  },
+  "6": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_000"
+  },
+  "21": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_004"
+  },
+  "22": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "Item_MissileTank010"
+  },
+  "7": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "Item_MissileTank003"
+  },
+  "16": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "item_energyfragment_001"
+  },
+  "10": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "Item_MissileTank006"
+  },
+  "1": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "Item_MissileTank011"
+  },
+  "2": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "Item_MissileTank012"
+  },
+  "32": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_006"
+  },
+  "24": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_002"
+  },
+  "26": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "Item_MissileTank014"
+  },
+  "27": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "ItemSphere_ScrewAttack"
+  },
+  "28": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "Item_MissileTank015"
+  },
+  "15": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "item_missiletankplus_000"
+  },
+  "18": {
+    "scenario": "s010_cave",
+    "pickup_type": "actor",
+    "actor": "item_energyfragment_000"
+  },
+  "92": {
+    "scenario": "s040_aqua",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_006"
+  },
+  "81": {
+    "scenario": "s040_aqua",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_001"
+  },
+  "90": {
+    "scenario": "s040_aqua",
+    "pickup_type": "actor",
+    "actor": "item_energyfragment_000"
+  },
+  "80": {
+    "scenario": "s040_aqua",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_000"
+  },
+  "91": {
+    "scenario": "s040_aqua",
+    "pickup_type": "actor",
+    "actor": "item_missiletankplus_000"
+  },
+  "82": {
+    "scenario": "s040_aqua",
+    "pickup_type": "actor",
+    "actor": "item_energytank_000"
+  },
+  "84": {
+    "scenario": "s040_aqua",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_005"
+  },
+  "89": {
+    "scenario": "s040_aqua",
+    "pickup_type": "actor",
+    "actor": "item_missiletankplus_001"
+  },
+  "94": {
+    "scenario": "s040_aqua",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_007"
+  },
+  "77": {
+    "scenario": "s040_aqua",
+    "pickup_type": "actor",
+    "actor": "item_missiletank"
+  },
+  "78": {
+    "scenario": "s040_aqua",
+    "pickup_type": "actor",
+    "actor": "powerup_ghostaura"
+  },
+  "83": {
+    "scenario": "s040_aqua",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_003"
+  },
+  "86": {
+    "scenario": "s040_aqua",
+    "pickup_type": "actor",
+    "actor": "item_energyfragment_002"
+  },
+  "87": {
+    "scenario": "s040_aqua",
+    "pickup_type": "actor",
+    "actor": "item_missiletankplus_002"
+  },
+  "88": {
+    "scenario": "s040_aqua",
+    "pickup_type": "actor",
+    "actor": "item_missiletankplus"
+  },
+  "93": {
+    "scenario": "s040_aqua",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_004"
+  },
+  "79": {
+    "scenario": "s040_aqua",
+    "pickup_type": "actor",
+    "actor": "itemsphere_gravitysuit"
+  },
+  "85": {
+    "scenario": "s040_aqua",
+    "pickup_type": "actor",
+    "actor": "item_powerbombtank_000"
+  },
+  "95": {
+    "scenario": "s040_aqua",
+    "pickup_type": "actor",
+    "actor": "item_energytank"
+  },
+  "140": {
+    "scenario": "s040_aqua",
+    "pickup_type": "cutscene",
+    "callback": "OnHydrogigaDead_CUSTOM",
+    "callback_args": 0
+  },
+  "36": {
+    "scenario": "s020_magma",
+    "pickup_type": "actor",
+    "actor": "item_missiletank"
+  },
+  "37": {
+    "scenario": "s020_magma",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_008"
+  },
+  "141": {
+    "scenario": "s020_magma",
+    "pickup_type": "cutscene",
+    "callback": "OnExperimentDeath_CUSTOM",
+    "callback_args": 0
+  },
+  "45": {
+    "scenario": "s020_magma",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_009"
+  },
+  "48": {
+    "scenario": "s020_magma",
+    "pickup_type": "actor",
+    "actor": "item_powerbombtank_000"
+  },
+  "38": {
+    "scenario": "s020_magma",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_001"
+  },
+  "50": {
+    "scenario": "s020_magma",
+    "pickup_type": "actor",
+    "actor": "item_missiletankplus_000"
+  },
+  "41": {
+    "scenario": "s020_magma",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_005"
+  },
+  "53": {
+    "scenario": "s020_magma",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_006"
+  },
+  "40": {
+    "scenario": "s020_magma",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_004"
+  },
+  "33": {
+    "scenario": "s020_magma",
+    "pickup_type": "actor",
+    "actor": "item_powerbombtank_002"
+  },
+  "144": {
+    "scenario": "s020_magma",
+    "pickup_type": "emmi",
+    "callback": "OnEmmyMagmaDead",
+    "callback_args": 0,
+    "actordef": "actors/characters/emmymagma/charclasses/emmymagma.bmsad",
+    "string_key": "GUI_ITEM_ACQUIRED_MORPH_BALL"
+  },
+  "54": {
+    "scenario": "s020_magma",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_000"
+  },
+  "42": {
+    "scenario": "s020_magma",
+    "pickup_type": "actor",
+    "actor": "item_energyfragment_001"
+  },
+  "49": {
+    "scenario": "s020_magma",
+    "pickup_type": "actor",
+    "actor": "item_energytank_000"
+  },
+  "35": {
+    "scenario": "s020_magma",
+    "pickup_type": "actor",
+    "actor": "itemsphere_diffusionbeam"
+  },
+  "51": {
+    "scenario": "s020_magma",
+    "pickup_type": "actor",
+    "actor": "item_powerbombtank_001"
+  },
+  "46": {
+    "scenario": "s020_magma",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_010"
+  },
+  "43": {
+    "scenario": "s020_magma",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_007"
+  },
+  "52": {
+    "scenario": "s020_magma",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_002"
+  },
+  "39": {
+    "scenario": "s020_magma",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_003"
+  },
+  "44": {
+    "scenario": "s020_magma",
+    "pickup_type": "actor",
+    "actor": "item_energyfragment_000"
+  },
+  "47": {
+    "scenario": "s020_magma",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_011"
+  },
+  "34": {
+    "scenario": "s020_magma",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_012"
+  },
+  "148": {
+    "scenario": "s020_magma",
+    "pickup_type": "cutscene",
+    "callback": "OnKraidDeath_CUSTOM",
+    "callback_args": 0
+  },
+  "60": {
+    "scenario": "s030_baselab",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_000"
+  },
+  "59": {
+    "scenario": "s030_baselab",
+    "pickup_type": "actor",
+    "actor": "item_missiletank"
+  },
+  "57": {
+    "scenario": "s030_baselab",
+    "pickup_type": "actor",
+    "actor": "itemsphere_widebeam"
+  },
+  "64": {
+    "scenario": "s030_baselab",
+    "pickup_type": "actor",
+    "actor": "item_energyfragment_001"
+  },
+  "61": {
+    "scenario": "s030_baselab",
+    "pickup_type": "actor",
+    "actor": "item_powerbombtank_000"
+  },
+  "55": {
+    "scenario": "s030_baselab",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_004"
+  },
+  "56": {
+    "scenario": "s030_baselab",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_002"
+  },
+  "71": {
+    "scenario": "s030_baselab",
+    "pickup_type": "actor",
+    "actor": "item_energytank"
+  },
+  "73": {
+    "scenario": "s030_baselab",
+    "pickup_type": "actor",
+    "actor": "item_powerbombtank_002"
+  },
+  "63": {
+    "scenario": "s030_baselab",
+    "pickup_type": "actor",
+    "actor": "item_energyfragment_000"
+  },
+  "75": {
+    "scenario": "s030_baselab",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_005"
+  },
+  "58": {
+    "scenario": "s030_baselab",
+    "pickup_type": "actor",
+    "actor": "itemsphere_bomb"
+  },
+  "62": {
+    "scenario": "s030_baselab",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_003"
+  },
+  "67": {
+    "scenario": "s030_baselab",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_008"
+  },
+  "76": {
+    "scenario": "s030_baselab",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_006"
+  },
+  "66": {
+    "scenario": "s030_baselab",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_007"
+  },
+  "74": {
+    "scenario": "s030_baselab",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_001"
+  },
+  "69": {
+    "scenario": "s030_baselab",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_010"
+  },
+  "68": {
+    "scenario": "s030_baselab",
+    "pickup_type": "actor",
+    "actor": "item_missiletankplus_000"
+  },
+  "65": {
+    "scenario": "s030_baselab",
+    "pickup_type": "actor",
+    "actor": "item_powerbombtank_001"
+  },
+  "72": {
+    "scenario": "s030_baselab",
+    "pickup_type": "actor",
+    "actor": "item_energyfragment_003"
+  },
+  "147": {
+    "scenario": "s030_baselab",
+    "pickup_type": "emmi",
+    "callback": "OnEmmyBaseLabDead",
+    "callback_args": 0,
+    "actordef": "actors/characters/emmylab/charclasses/emmylab.bmsad",
+    "string_key": "GUI_ITEM_ACQUIRED_SPEED_BOOSTER"
+  },
+  "70": {
+    "scenario": "s030_baselab",
+    "pickup_type": "actor",
+    "actor": "item_energyfragment_002"
+  },
+  "114": {
+    "scenario": "s060_quarantine",
+    "pickup_type": "actor",
+    "actor": "item_energytank_000"
+  },
+  "115": {
+    "scenario": "s060_quarantine",
+    "pickup_type": "actor",
+    "actor": "itemsphere_plasmabeam_000"
+  },
+  "117": {
+    "scenario": "s060_quarantine",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_002"
+  },
+  "116": {
+    "scenario": "s060_quarantine",
+    "pickup_type": "actor",
+    "actor": "item_powerbombtank_000"
+  },
+  "118": {
+    "scenario": "s060_quarantine",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_000"
+  },
+  "123": {
+    "scenario": "s070_basesanc",
+    "pickup_type": "actor",
+    "actor": "item_energyfragment_002"
+  },
+  "128": {
+    "scenario": "s070_basesanc",
+    "pickup_type": "actor",
+    "actor": "item_missiletankplus_001"
+  },
+  "131": {
+    "scenario": "s070_basesanc",
+    "pickup_type": "actor",
+    "actor": "item_energyfragment_000"
+  },
+  "120": {
+    "scenario": "s070_basesanc",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_001"
+  },
+  "132": {
+    "scenario": "s070_basesanc",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_005"
+  },
+  "119": {
+    "scenario": "s070_basesanc",
+    "pickup_type": "actor",
+    "actor": "itemsphere_spacejump"
+  },
+  "129": {
+    "scenario": "s070_basesanc",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_002"
+  },
+  "130": {
+    "scenario": "s070_basesanc",
+    "pickup_type": "actor",
+    "actor": "item_missiletankplus_000"
+  },
+  "121": {
+    "scenario": "s070_basesanc",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_000"
+  },
+  "126": {
+    "scenario": "s070_basesanc",
+    "pickup_type": "actor",
+    "actor": "item_powerbombtank_001"
+  },
+  "124": {
+    "scenario": "s070_basesanc",
+    "pickup_type": "actor",
+    "actor": "item_energyfragment_001"
+  },
+  "133": {
+    "scenario": "s070_basesanc",
+    "pickup_type": "actor",
+    "actor": "item_energyfragment"
+  },
+  "122": {
+    "scenario": "s070_basesanc",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_004"
+  },
+  "142": {
+    "scenario": "s070_basesanc",
+    "pickup_type": "corex",
+    "callback": "escue",
+    "callback_args": 2,
+    "actordef": "actors/characters/core_x_superquetzoa/charclasses/core_x_superquetzoa.bmsad",
+    "string_key": "GUI_ITEM_ACQUIRED_MULTI_LOCK"
+  },
+  "125": {
+    "scenario": "s070_basesanc",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_003"
+  },
+  "143": {
+    "scenario": "s070_basesanc",
+    "pickup_type": "emmi",
+    "callback": "OnEmmySancDead",
+    "callback_args": 0,
+    "actordef": "actors/characters/emmysanc/charclasses/emmysanc.bmsad",
+    "string_key": "GUI_ITEM_ACQUIRED_WAVE_BEAM"
+  },
+  "127": {
+    "scenario": "s070_basesanc",
+    "pickup_type": "actor",
+    "actor": "item_powerbombtank_000"
+  },
+  "97": {
+    "scenario": "s050_forest",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_000"
+  },
+  "108": {
+    "scenario": "s050_forest",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_003"
+  },
+  "99": {
+    "scenario": "s050_forest",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_001"
+  },
+  "102": {
+    "scenario": "s050_forest",
+    "pickup_type": "actor",
+    "actor": "item_missiletankplus_000"
+  },
+  "100": {
+    "scenario": "s050_forest",
+    "pickup_type": "actor",
+    "actor": "itemsphere_supermissile"
+  },
+  "146": {
+    "scenario": "s050_forest",
+    "pickup_type": "emmi",
+    "callback": "OnEmmyForestDead",
+    "callback_args": 0,
+    "actordef": "actors/characters/emmyforest/charclasses/emmyforest.bmsad",
+    "string_key": "GUI_ITEM_ACQUIRED_ICE_MISSILE"
+  },
+  "96": {
+    "scenario": "s050_forest",
+    "pickup_type": "actor",
+    "actor": "item_powerbombtank_000"
+  },
+  "105": {
+    "scenario": "s050_forest",
+    "pickup_type": "actor",
+    "actor": "item_energyfragment_000"
+  },
+  "109": {
+    "scenario": "s050_forest",
+    "pickup_type": "actor",
+    "actor": "item_energytank_000"
+  },
+  "112": {
+    "scenario": "s050_forest",
+    "pickup_type": "actor",
+    "actor": "item_energyfragment"
+  },
+  "113": {
+    "scenario": "s050_forest",
+    "pickup_type": "actor",
+    "actor": "item_missiletank"
+  },
+  "103": {
+    "scenario": "s050_forest",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_004"
+  },
+  "107": {
+    "scenario": "s050_forest",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_007"
+  },
+  "145": {
+    "scenario": "s050_forest",
+    "pickup_type": "corex",
+    "callback": "golzuna",
+    "callback_args": 2,
+    "actordef": "actors/characters/core_x/charclasses/core_x.bmsad",
+    "string_key": "GUI_ITEM_ACQUIRED_LINE_BOMB"
+  },
+  "101": {
+    "scenario": "s050_forest",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_002"
+  },
+  "111": {
+    "scenario": "s050_forest",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_009"
+  },
+  "104": {
+    "scenario": "s050_forest",
+    "pickup_type": "actor",
+    "actor": "itemsphere_doublejump"
+  },
+  "110": {
+    "scenario": "s050_forest",
+    "pickup_type": "actor",
+    "actor": "powerup_sonar"
+  },
+  "98": {
+    "scenario": "s050_forest",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_005"
+  },
+  "106": {
+    "scenario": "s050_forest",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_006"
+  },
+  "136": {
+    "scenario": "s080_shipyard",
+    "pickup_type": "actor",
+    "actor": "item_missiletank"
+  },
+  "134": {
+    "scenario": "s080_shipyard",
+    "pickup_type": "actor",
+    "actor": "item_missiletank_000"
+  },
+  "135": {
+    "scenario": "s080_shipyard",
+    "pickup_type": "actor",
+    "actor": "item_powerbombtank_000"
+  },
+  "137": {
+    "scenario": "s080_shipyard",
+    "pickup_type": "emmi",
+    "callback": "OnEmmyShipyardAbilityObtained",
+    "callback_args": 0,
+    "actordef": "actors/characters/emmyshipyard/charclasses/emmyshipyard.bmsad",
+    "string_key": "GUI_ITEM_ACQUIRED_POWER_BOMB"
+  }
+}
