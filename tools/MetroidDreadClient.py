@@ -227,9 +227,31 @@ def _make_receive_pickup_lua(
     progression = _make_progression_lua(resources)
     # progression is passed as a string arg so the game can loadstring() it
     return (
-        f"RL.ReceivePickup({message!r},RandomizerPowerup,"
-        f"{progression!r},{received_index},{inventory_index})"
+        f"RL.ReceivePickup({_lua_string(message)},RandomizerPowerup,"
+        f"{_lua_string(progression)},{received_index},{inventory_index})"
     )
+
+
+def _lua_string(text: str) -> str:
+    """
+    Quote text as a Lua 5.1 string literal. Item and player names can come from
+    any game, and Python's repr() isn't valid Lua for every character (Lua 5.1
+    has no \\x escapes). UTF-8 text is fine as-is inside a Lua literal.
+    """
+    out = []
+    for ch in text:
+        code = ord(ch)
+        if ch == "\\":
+            out.append("\\\\")
+        elif ch == '"':
+            out.append('\\"')
+        elif ch == "\n":
+            out.append("\\n")
+        elif code < 32 or code == 127:
+            out.append(f"\\{code:03d}")
+        else:
+            out.append(ch)
+    return '"' + "".join(out) + '"'
 
 
 # ---------------------------------------------------------------------------
@@ -363,14 +385,24 @@ class DreadGameInterface:
         self._writer.write(self._build_packet(_PacketType.REMOTE_LUA_EXEC, code.encode("utf-8")))
         await asyncio.wait_for(self._writer.drain(), timeout=15)
 
+    async def _read_exactly(self, count: int, timeout: Optional[float] = 15) -> bytes:
+        """
+        Read exactly `count` bytes. A plain read() may return fewer when the data
+        arrives in pieces, which would garble the packet.
+        """
+        if self._reader is None:
+            raise OSError("Not connected")
+        try:
+            return await asyncio.wait_for(self._reader.readexactly(count), timeout=timeout)
+        except asyncio.IncompleteReadError as exc:
+            raise OSError("Connection closed") from exc
+
     async def _read_response(self) -> Optional[bytes]:
         if self._reader is None:
             return None
         # No timeout on the packet-type byte — game may be silent for long stretches
         # between events (room transitions, item pickups). Randovania does the same.
-        raw = await self._reader.read(1)
-        if not raw:
-            raise OSError("Connection closed")
+        raw = await self._read_exactly(1, timeout=None)
         return await self._parse_packet(raw[0])
 
     async def _parse_packet(self, ptype: int) -> Optional[bytes]:
@@ -379,7 +411,7 @@ class DreadGameInterface:
             return None
 
         if ptype == _PacketType.MALFORMED:
-            details = await asyncio.wait_for(reader.read(9), timeout=15)
+            details = await self._read_exactly(9)
             self.logger.error("Game reported malformed packet: %r", details)
             raise _DreadGameException("Malformed packet")
 
@@ -391,19 +423,19 @@ class DreadGameInterface:
         elif ptype == _PacketType.REMOTE_LUA_EXEC:
             await self._check_header()
             self._request_number = (self._request_number + 1) % 256
-            meta = await asyncio.wait_for(reader.read(4), timeout=15)
+            meta = await self._read_exactly(4)
             is_success = bool(meta[0])
             length = struct.unpack("<l", meta[1:4] + b"\x00")[0]
-            data = await asyncio.wait_for(reader.read(length), timeout=15)
+            data = await self._read_exactly(length)
             if not is_success:
                 raise _DreadGameException(f"Lua error: {data.decode('utf-8', errors='replace')}")
             return data
 
         else:
             # Data packets: 4-byte LE length prefix then payload
-            hdr = await asyncio.wait_for(reader.read(4), timeout=15)
+            hdr = await self._read_exactly(4)
             length = struct.unpack("<l", hdr)[0]
-            data = await asyncio.wait_for(reader.read(length), timeout=15)
+            data = await self._read_exactly(length)
 
             if ptype == _PacketType.NEW_INVENTORY and self.on_inventory:
                 self.on_inventory(data.decode("utf-8"))
@@ -420,7 +452,7 @@ class DreadGameInterface:
     async def _check_header(self) -> None:
         if self._reader is None:
             return
-        received = await asyncio.wait_for(self._reader.read(1), timeout=15)
+        received = await self._read_exactly(1)
         if received[0] != self._request_number:
             raise _DreadGameException(
                 f"Request number mismatch: expected {self._request_number}, got {received[0]}"
@@ -450,7 +482,7 @@ class DreadGameInterface:
             except asyncio.CancelledError:
                 return
             except Exception as exc:
-                self.logger.warning("Keep-alive failed: %s", exc)
+                self.logger.warning("Keep-alive failed: %s: %s", type(exc).__name__, exc)
                 self.disconnect()
                 return
 
@@ -461,7 +493,7 @@ class DreadGameInterface:
             except asyncio.CancelledError:
                 return
             except Exception as exc:
-                self.logger.warning("Connection lost: %s", exc)
+                self.logger.warning("Connection lost: %s: %s", type(exc).__name__, exc)
                 self.disconnect()
                 return
 
@@ -525,6 +557,22 @@ class MetroidDreadContext(CommonContext):
 
         self._item_send_lock = asyncio.Lock()
         self._sync_task: Optional[asyncio.Task] = None
+        self._background_tasks: Set[asyncio.Task] = set()
+
+    def _spawn(self, coro: Any) -> None:
+        """
+        Run a coroutine in the background. asyncio only keeps weak references to
+        tasks, so hold one until it finishes, and log errors instead of losing them.
+        """
+        task = asyncio.create_task(coro)
+        self._background_tasks.add(task)
+
+        def done(t: asyncio.Task) -> None:
+            self._background_tasks.discard(t)
+            if not t.cancelled() and t.exception() is not None:
+                logger.error("Background task failed: %r", t.exception(), exc_info=t.exception())
+
+        task.add_done_callback(done)
 
     # ── Game callbacks ───────────────────────────────────────────────────────
 
@@ -560,7 +608,7 @@ class MetroidDreadContext(CommonContext):
         self.game_state_known = True
 
         # Send new checks to the AP server
-        asyncio.create_task(self._send_new_location_checks())
+        self._spawn(self._send_new_location_checks())
 
     def _on_received_pickups(self, count_str: str) -> None:
         try:
@@ -568,7 +616,7 @@ class MetroidDreadContext(CommonContext):
         except ValueError:
             return
         # Game is ready to receive more items — try to send the next one
-        asyncio.create_task(self._try_send_next_item())
+        self._spawn(self._try_send_next_item())
 
     def _on_game_state(self, state_str: str) -> None:
         parts = state_str.split(";")
@@ -584,7 +632,7 @@ class MetroidDreadContext(CommonContext):
 
         if has_beaten and not self.game_beaten:
             self.game_beaten = True
-            asyncio.create_task(self._send_goal_complete())
+            self._spawn(self._send_goal_complete())
 
         if scenario == "MAINMENU":
             self._reset_game_state()
@@ -598,7 +646,7 @@ class MetroidDreadContext(CommonContext):
             return
         if "DeathLink" in self.tags:
             player = self.player_names.get(self.slot, "Samus") if self.slot else "Samus"
-            asyncio.create_task(self.send_death(f"{player} died in Metroid Dread."))
+            self._spawn(self.send_death(f"{player} died in Metroid Dread."))
 
     def _on_game_disconnected(self) -> None:
         logger.info("Game disconnected")
@@ -620,17 +668,17 @@ class MetroidDreadContext(CommonContext):
             starting_missiles = self.slot_data.get("starting_missiles", 15)
             ITEM_PROGRESSION["Missiles"] = [("ITEM_WEAPON_MISSILE_MAX", starting_missiles)]
             logger.info("Connected to server. Starting missiles: %d", starting_missiles)
-            asyncio.create_task(self.update_death_link(bool(self.slot_data.get("death_link", False))))
+            self._spawn(self.update_death_link(bool(self.slot_data.get("death_link", False))))
             # Resync any locations already collected before server connection
-            asyncio.create_task(self._send_new_location_checks())
+            self._spawn(self._send_new_location_checks())
 
         elif cmd == "ReceivedItems":
-            asyncio.create_task(self._try_send_next_item())
+            self._spawn(self._try_send_next_item())
 
     def on_deathlink(self, data: Dict[str, Any]) -> None:
         super().on_deathlink(data)
         if self.game_interface.is_connected():
-            asyncio.create_task(self.game_interface.kill_player())
+            self._spawn(self.game_interface.kill_player())
         else:
             logger.info("DeathLink: game not connected, death not applied")
 
@@ -694,10 +742,13 @@ class MetroidDreadContext(CommonContext):
             sender_name = self.player_names.get(network_item.player, f"Player{network_item.player}")
             resources = ITEM_PROGRESSION.get(item_name)
 
-            if resources is None:
-                logger.warning("No progression defined for item %r (id=%d)", item_name, network_item.item)
-                # Skip this item by faking receipt (would desync — just warn)
-                return
+            unknown = resources is None
+            if unknown:
+                # Deliver a harmless placeholder rather than stalling every later
+                # item behind this one; the game still counts it as received.
+                logger.warning("No Metroid Dread item defined for %r (id=%d); delivering a placeholder",
+                               item_name, network_item.item)
+                resources = [("ITEM_NONE", 0)]
 
             if num_received != self.last_offered_item:   # the same item is re-offered until the game confirms
                 self.last_offered_item = num_received
@@ -706,8 +757,9 @@ class MetroidDreadContext(CommonContext):
             try:
                 await self.game_interface.send_receive_pickup(
                     item_name=item_name,
-                    # Our own item: Samus just picked it up, so no "from" in the popup.
-                    sender_name=None if network_item.player == self.slot else sender_name,
+                    # Our own item: the pickup already showed its message, so deliver
+                    # silently. Placeholders always get a popup so the player knows.
+                    sender_name=None if network_item.player == self.slot and not unknown else sender_name,
                     resources=resources,
                     received_index=num_received,
                     inventory_index=self.inventory_index,

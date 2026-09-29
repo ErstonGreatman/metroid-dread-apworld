@@ -8,7 +8,7 @@ pickups #1 and #0 after 6 and 10 s, accepts item deliveries and confirms them
 like the game does, and drops the client after 10 s without a keep-alive.
 
 Usage (use a port other than 6969 so a running game is never touched):
-    python tools/fake_dread.py 16969 60
+    python tools/fake_dread.py 16969 60 [--fragment]
     python tools/MetroidDreadClient.py --game-port 16969 localhost:38281
 """
 import asyncio
@@ -20,14 +20,46 @@ import time
 T0 = time.time()
 PORT = int(sys.argv[1])
 RUN_FOR = float(sys.argv[2])
+FRAGMENT = "--fragment" in sys.argv   # send data a few bytes at a time, like a slow network
 
 
 def log(msg: str) -> None:
     print(f"[fake-dread {time.time() - T0:6.1f}s] {msg}", flush=True)
 
 
-async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-    log("client connected")
+class FragmentingWriter:
+    """Buffers writes; drain() sends them whole, or in 3-byte pieces with --fragment."""
+
+    def __init__(self, writer: asyncio.StreamWriter) -> None:
+        self._writer = writer
+        self._buffer = b""
+        self._lock = asyncio.Lock()   # the game sends each packet whole; never interleave
+
+    def write(self, data: bytes) -> None:
+        self._buffer += data
+
+    async def drain(self) -> None:
+        async with self._lock:
+            data, self._buffer = self._buffer, b""
+            if not FRAGMENT:
+                self._writer.write(data)
+                await self._writer.drain()
+                return
+            for i in range(0, len(data), 3):
+                self._writer.write(data[i:i + 3])
+                await self._writer.drain()
+                await asyncio.sleep(0.002)
+
+    def is_closing(self) -> bool:
+        return self._writer.is_closing()
+
+    def close(self) -> None:
+        self._writer.close()
+
+
+async def handle(reader: asyncio.StreamReader, raw_writer: asyncio.StreamWriter) -> None:
+    writer = FragmentingWriter(raw_writer)
+    log("client connected" + (" (fragmenting)" if FRAGMENT else ""))
     state = {"req": 0, "received": 0, "collected": set(), "keep_alive": time.time(), "pending": False}
     connected_at = time.time()
 
