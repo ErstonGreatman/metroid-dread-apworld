@@ -1,0 +1,8 @@
+# Keep the release workflow's actions current, so deprecations (like Node 20's)
+# arrive as ready-made pull requests instead of build warnings.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

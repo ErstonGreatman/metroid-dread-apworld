@@ -1,0 +1,56 @@
+name: Bug report
+description: Something doesn't work in the world, the patcher or the Metroid Dread Client.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The release you're using, e.g. v0.1.0.
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [Windows, macOS, Linux]
+    validations:
+      required: true
+  - type: input
+    id: emulator
+    attributes:
+      label: Emulator
+      description: Name and version, e.g. Ryujinx 1.3.2.
+  - type: dropdown
+    id: part
+    attributes:
+      label: Where did it happen?
+      options:
+        - Generating the multiworld (the .apworld)
+        - Patching the game
+        - Connecting or playing (the client)
+        - The client's tracker tabs
+        - In the game itself
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Client log
+      description: >-
+        Attach the newest file from the client's logs folder: next to MetroidDreadClient on Windows and
+        Linux, or ~/Library/Application Support/MetroidDreadClient/logs on macOS. For generation
+        problems, include the host's error output and (if you can) your YAML.
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: Seed or room link, screenshots, steps to reproduce.
