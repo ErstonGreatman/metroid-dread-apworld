@@ -125,6 +125,9 @@ def build_apworld(out: pathlib.Path) -> list[str]:
             included.append(arc_name)
         zf.writestr("metroid_dread/archipelago.json", json.dumps(manifest, indent=2))
         included.append("metroid_dread/archipelago.json")
+        # The GPL travels with every copy of the world.
+        zf.write(ROOT / "LICENSE", "metroid_dread/LICENSE")
+        included.append("metroid_dread/LICENSE")
     return included
 
 

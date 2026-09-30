@@ -238,3 +238,12 @@ This project was built with [Claude Code](https://claude.ai/code) — partially 
 It started from a design document that laid out the item pool, location list, logic rules and client architecture before any code was written. Everything from the world logic to the client app to the GitHub Actions release pipeline was developed from there.
 
 If something is broken or incomplete, pull requests are very welcome.
+
+---
+
+## License
+
+[GPL-3.0](LICENSE), the same as [Randovania](https://github.com/randovania/randovania), whose Metroid Dread
+database the logic comes from, and [open-dread-rando](https://github.com/randovania/open-dread-rando), which
+the client app bundles to patch the game. You're welcome to use, share, fork and contribute to it under those
+terms. Metroid Dread itself is Nintendo's; this project includes none of the game's files.

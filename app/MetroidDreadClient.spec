@@ -27,6 +27,8 @@ datas = (
     # client needs ship as real folders: Archipelago's generic world and ours.
     + tree(AP / "worlds" / "generic", "worlds/generic")
     + tree(ROOT / "metroid_dread", "worlds/metroid_dread")
+    # The GPL travels with every copy of the app.
+    + [(str(ROOT / "LICENSE"), ".")]
 )
 
 a = Analysis(
