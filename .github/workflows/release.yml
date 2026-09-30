@@ -119,6 +119,7 @@ jobs:
         with:
           path: assets
           merge-multiple: true
+          skip-decompress: true   # the release files are zips (the .apworld too); keep them as they are
 
       - name: List the release assets
         run: ls -l assets
