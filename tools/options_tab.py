@@ -10,6 +10,7 @@ import pathlib
 from typing import Any, Dict, Optional, Set, Tuple, Type
 
 import yaml
+from kivy.clock import Clock
 from kivy.metrics import dp
 from kivy.uix.widget import Widget
 from kivymd.uix.boxlayout import MDBoxLayout
@@ -130,14 +131,28 @@ class OptionsTab(MDBoxLayout):
             "Shuffled (no progression): the pickup never holds a progression or useful item, for any "
             "player, only filler. Use it to keep a skip safe. Pickups that need tricks are always "
             "shuffled with no progression.", theme_text_color="Secondary"))
+        # Search: typing shows only the pickups whose name contains the text.
+        search_row = MDBoxLayout(orientation="horizontal", spacing=dp(12), size_hint_y=None, height=dp(36))
+        search_row.add_widget(_label("Search pickups", size_hint_x=None, width=dp(160), pos_hint={"center_y": 0.5}))
+        self.pickup_search = ConnectBarTextInput(pos_hint={"center_y": 0.5})
+        search_row.add_widget(self.pickup_search)
+        form.add_widget(search_row)
+        self.pickup_list = MDBoxLayout(orientation="vertical", adaptive_height=True)
+        form.add_widget(self.pickup_list)
+        # Keystrokes arriving together redraw the list once.
+        filter_trigger = Clock.create_trigger(lambda _: self._show_pickups())
+        self.pickup_search.bind(text=lambda *_: filter_trigger())
+
+        # Every row is built once and kept, so its choice survives filtering.
         # By area in the table's order, then alphabetically, like Randovania.
         area_order = {area: i for i, area in enumerate(dict.fromkeys(n.split(" - ", 1)[0] for n in LOCATION_TABLE))}
-        area = None
+        self.pickup_rows: Dict[str, list[tuple[str, MDBoxLayout]]] = {}   # area -> [(name, row)]
+        self.area_headers: Dict[str, MDLabel] = {}
         for name in sorted(LOCATION_TABLE, key=lambda n: (area_order[n.split(" - ", 1)[0]], n)):
-            pickup_area, room = name.split(" - ", 1)
-            if pickup_area != area:
-                area = pickup_area
-                form.add_widget(_label(f"[b]{area}[/b]", markup=True, padding=(0, dp(8), 0, 0)))
+            area, room = name.split(" - ", 1)
+            if area not in self.area_headers:
+                self.area_headers[area] = _label(f"[b]{area}[/b]", markup=True, padding=(0, dp(8), 0, 0))
+                self.pickup_rows[area] = []
             locked = name in self.trick_only
             row = MDBoxLayout(orientation="horizontal", size_hint_y=None, height=dp(32))
             row.add_widget(_label(f"{room}   (needs tricks)" if locked else room,
@@ -152,8 +167,24 @@ class OptionsTab(MDBoxLayout):
             shuffled, no_progression = choices
             # Set after construction, like MDSwitch: the handlers need the built widget.
             (no_progression if locked or name in excluded else shuffled).active = True
-            form.add_widget(row)
+            self.pickup_rows[area].append((name, row))
             self.no_progression[name] = no_progression
+        self.no_matches = _label("No pickups match your search.", theme_text_color="Secondary",
+                                 padding=(0, dp(8), 0, 0))
+        self._show_pickups()
+
+    def _show_pickups(self) -> None:
+        """Fill the pickup list with the pickups matching the search (all when it's empty)."""
+        query = self.pickup_search.text.strip().lower()
+        self.pickup_list.clear_widgets()
+        for area, rows in self.pickup_rows.items():
+            matches = [row for name, row in rows if query in name.lower()]
+            if matches:
+                self.pickup_list.add_widget(self.area_headers[area])
+                for row in matches:
+                    self.pickup_list.add_widget(row)
+        if not self.pickup_list.children:
+            self.pickup_list.add_widget(self.no_matches)
 
     # ── Saving ───────────────────────────────────────────────────────────────
 
