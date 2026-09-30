@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import inspect
 import pathlib
-from typing import Any, Dict, Optional, Tuple, Type
+from typing import Any, Dict, Optional, Set, Tuple, Type
 
 import yaml
 from kivy.metrics import dp
@@ -16,7 +16,7 @@ from kivymd.uix.boxlayout import MDBoxLayout
 from kivymd.uix.button import MDButton, MDButtonText
 from kivymd.uix.label import MDLabel
 from kivymd.uix.scrollview import MDScrollView
-from kivymd.uix.selectioncontrol import MDSwitch
+from kivymd.uix.selectioncontrol import MDCheckbox, MDSwitch
 
 import Utils
 from CommonClient import logger
@@ -86,6 +86,7 @@ class OptionsTab(MDBoxLayout):
             form.add_widget(self._option_row(name, option, value))
             form.add_widget(_label(inspect.cleandoc(option.__doc__ or ""), theme_text_color="Secondary",
                                    padding=(dp(172), 0, 0, dp(8))))
+        self._add_pickups(form, set(saved_values.get("exclude_locations", [])))
         form.add_widget(_label(
             "Save the YAML and send it to whoever generates the multiworld. They also need the "
             "metroid_dread.apworld file installed in their Archipelago.", theme_text_color="Secondary"))
@@ -111,6 +112,49 @@ class OptionsTab(MDBoxLayout):
         self.inputs[name] = widget
         return row
 
+    def _add_pickups(self, form: MDBoxLayout, excluded: Set[str]) -> None:
+        """
+        Every pickup by area, each Shuffled or Shuffled (no progression) like in
+        Randovania. The latter is Archipelago's exclude_locations.
+        """
+        from worlds.metroid_dread.Locations import DREAD_LOCATION_BASE, LOCATION_TABLE
+        from worlds.metroid_dread.Logic import load_logic
+
+        trick_indices = {pickup["index"] for pickup in load_logic()["trick_only_pickups"]}
+        self.trick_only = {name for name, ap_id in LOCATION_TABLE.items()
+                           if ap_id - DREAD_LOCATION_BASE in trick_indices}
+        self.no_progression: Dict[str, MDCheckbox] = {}
+
+        form.add_widget(_label("[b]Pickups[/b]", markup=True, padding=(0, dp(12), 0, 0)))
+        form.add_widget(_label(
+            "Shuffled (no progression): the pickup never holds a progression or useful item, for any "
+            "player, only filler. Use it to keep a skip safe. Pickups that need tricks are always "
+            "shuffled with no progression.", theme_text_color="Secondary"))
+        # By area in the table's order, then alphabetically, like Randovania.
+        area_order = {area: i for i, area in enumerate(dict.fromkeys(n.split(" - ", 1)[0] for n in LOCATION_TABLE))}
+        area = None
+        for name in sorted(LOCATION_TABLE, key=lambda n: (area_order[n.split(" - ", 1)[0]], n)):
+            pickup_area, room = name.split(" - ", 1)
+            if pickup_area != area:
+                area = pickup_area
+                form.add_widget(_label(f"[b]{area}[/b]", markup=True, padding=(0, dp(8), 0, 0)))
+            locked = name in self.trick_only
+            row = MDBoxLayout(orientation="horizontal", size_hint_y=None, height=dp(32))
+            row.add_widget(_label(f"{room}   (needs tricks)" if locked else room,
+                                  padding=(dp(16), 0, 0, 0), pos_hint={"center_y": 0.5}))
+            choices = []
+            for text, width in (("Shuffled", dp(90)), ("Shuffled (no progression)", dp(200))):
+                box = MDCheckbox(group=f"pickup {name}", size_hint=(None, None), size=(dp(32), dp(32)),
+                                 pos_hint={"center_y": 0.5}, disabled=locked)
+                row.add_widget(box)
+                row.add_widget(_label(text, size_hint_x=None, width=width, pos_hint={"center_y": 0.5}))
+                choices.append(box)
+            shuffled, no_progression = choices
+            # Set after construction, like MDSwitch: the handlers need the built widget.
+            (no_progression if locked or name in excluded else shuffled).active = True
+            form.add_widget(row)
+            self.no_progression[name] = no_progression
+
     # ── Saving ───────────────────────────────────────────────────────────────
 
     def _read_form(self) -> Tuple[Optional[str], Dict[str, Any]]:
@@ -127,6 +171,11 @@ class OptionsTab(MDBoxLayout):
                 values[name] = option.from_any(int(text)).value
             except Exception:
                 return f"{label} must be a whole number from {option.range_start} to {option.range_end}.", values
+        # The trick-only pickups are excluded by the world itself.
+        excluded = sorted(name for name, box in self.no_progression.items()
+                          if box.active and name not in self.trick_only)
+        if excluded:
+            values["exclude_locations"] = excluded
         return None, values
 
     def save_yaml(self) -> None:
@@ -151,6 +200,12 @@ class OptionsTab(MDBoxLayout):
             path += ".yaml"
         write_player_yaml(pathlib.Path(path), name, values)
         self.status.text = f"Saved {path}"
+        # Each no-progression pickup needs a filler item; Metroid Dread's pool has about 58 (fewer
+        # with Metroid DNA), and other games' filler may help. Too many and generation fails.
+        no_progression = len(values.get("exclude_locations", [])) + len(self.trick_only)
+        if no_progression > 50:
+            self.status.text += (f"\nNote: {no_progression} pickups are shuffled with no progression. If the "
+                                 "multiworld hasn't enough filler items for them, generation will fail.")
         logger.info("Saved player YAML: %s", path)
 
 

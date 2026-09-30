@@ -25,6 +25,8 @@ Macs) or `MetroidDreadClient-Linux.zip`. Extract it anywhere and run `MetroidDre
 ### 1. Make your player file
 
 On the client's **Options** tab, enter your player name, choose your options, and click **Save YAML**.
+Like Randovania, each pickup can be **Shuffled** or **Shuffled (no progression)**, which only ever holds
+filler: handy for keeping a skip safe.
 Send the file to whoever is hosting the multiworld.
 
 ### 2. Get your patch file
@@ -86,7 +88,7 @@ Use this method if you want to contribute, run on an unsupported platform, or pr
 ### Installation
 
 ```bash
-git clone https://github.com/your-username/metroid-dread-apworld
+git clone https://github.com/ErstonGreatman/metroid-dread-apworld
 cd metroid-dread-apworld
 python -m venv .venv
 .venv\Scripts\activate        # Windows

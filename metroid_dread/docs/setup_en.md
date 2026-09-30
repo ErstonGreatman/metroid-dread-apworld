@@ -46,6 +46,7 @@ The options are:
 | Required Metroid DNA | Metroid DNA needed to reach Raven Beak, 0–12 (default 0). |
 | Shuffle Pulse Radar / Phantom Cloak / Screw Attack | Shuffle the item, or start with it (all shuffled by default). |
 | Death Link | Share deaths with the other Death Link players. |
+| Pickups | Each pickup is **Shuffled** or **Shuffled (no progression)**: the latter only ever holds filler, for example to keep a skip safe. In a YAML, list those pickups under `exclude_locations`. |
 
 ## Generating a game
 
