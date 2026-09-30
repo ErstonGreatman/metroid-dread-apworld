@@ -9,11 +9,11 @@ Usage:
   python tools/MetroidDreadPatcher.py <patch.apdr> --romfs <path/to/romfs> [--mods-dir <mods_dir>]
 
 The romfs path should be the extracted game romfs folder (contains folders such as
-actors/, gui/, maps/, etc.). In Ryujinx: right-click the game > Extract Data > RomFS.
+packs/, system/ and gui/). In Ryujinx: right-click the game > Extract Data > RomFS.
 
-<mods_dir> is the emulator's mod folder for Metroid Dread (title 010093801237C000):
-  Ryujinx  %APPDATA%/Ryujinx/mods/contents/010093801237c000   (the default)
-  Eden     %APPDATA%/eden/load/010093801237C000
+<mods_dir> is the emulator's mod folder for Metroid Dread (title 010093801237C000).
+Ryujinx's is the default (see default_mods_dir(); portable installs keep it in
+<ryujinx>/portable/mods/contents/010093801237c000). Eden: %APPDATA%/eden/load/010093801237C000.
 open-dread-rando writes the mod into <mods_dir>/DreadRandovania/ (romfs/ and exefs/),
 including the exlaunch network mod the client talks to. Each patch replaces the
 previous one, so only one Dread seed is installed at a time.
@@ -25,7 +25,7 @@ import json
 import os
 import pathlib
 import sys
-from typing import Any
+from typing import Any, Callable, Optional
 
 from _common import read_patch_file
 
@@ -69,9 +69,37 @@ _STARTING_ITEM_IDS: dict[str, dict[str, int]] = {
 
 # ---------------------------------------------------------------------------
 
-_ROOT             = pathlib.Path(__file__).parent.parent
-_PICKUP_DATA_PATH = _ROOT / "metroid_dread" / "pickup_data.json"
+if getattr(sys, "frozen", False):
+    # The standalone app ships the world folder inside the bundle.
+    _WORLD_DIR = pathlib.Path(sys._MEIPASS) / "worlds" / "metroid_dread"
+else:
+    _WORLD_DIR = pathlib.Path(__file__).parent.parent / "metroid_dread"
+_PICKUP_DATA_PATH = _WORLD_DIR / "pickup_data.json"
 MOD_NAME          = "DreadRandovania"   # folder open-dread-rando creates inside the mods dir
+DREAD_TITLE_ID    = "010093801237c000"
+
+
+def default_mods_dir() -> pathlib.Path:
+    """Ryujinx's mods folder for Metroid Dread in a standard (non-portable) install, for this OS."""
+    if sys.platform == "win32":
+        base = pathlib.Path(os.environ.get("APPDATA", pathlib.Path.home() / "AppData" / "Roaming"))
+    elif sys.platform == "darwin":
+        base = pathlib.Path.home() / "Library" / "Application Support"
+    else:
+        base = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", pathlib.Path.home() / ".config"))
+    return base / "Ryujinx" / "mods" / "contents" / DREAD_TITLE_ID
+
+
+def check_romfs(path: pathlib.Path) -> Optional[str]:
+    """None if path looks like an extracted Metroid Dread RomFS, else what is wrong with it."""
+    if not path.is_dir():
+        return f"The game files folder does not exist: {path}"
+    if (path / "packs").is_dir() and (path / "system").is_dir():
+        return None
+    if (path / "romfs" / "packs").is_dir():
+        return f"Choose the romfs folder inside it: {path / 'romfs'}"
+    return (f"{path} does not look like Metroid Dread's extracted RomFS (it should contain "
+            "packs and system folders). In Ryujinx: right-click the game > Extract Data > RomFS.")
 
 
 def _load_pickup_data() -> dict[int, dict]:
@@ -248,6 +276,30 @@ def _build_patch_data(patch: dict, pickup_data: dict[int, dict]) -> dict[str, An
     }
 
 
+def patch_game(patch: dict, romfs: pathlib.Path, mods_dir: pathlib.Path,
+               progress: Callable[[float, str], None]) -> pathlib.Path:
+    """
+    Build the open-dread-rando configuration for a .apdr's patch data and write
+    the mod to <mods_dir>/DreadRandovania, replacing any previous one. Blocks
+    for a few seconds; progress(fraction, message) is called along the way
+    (fraction from 0 to 1), from the calling thread. Returns the mod folder.
+    """
+    try:
+        import open_dread_rando
+    except ImportError:
+        raise ImportError("open-dread-rando is not installed.\n"
+                          "Run: pip install open-dread-rando==2.20.1") from None
+
+    patch_data = _build_patch_data(patch, _load_pickup_data())
+    mods_dir.mkdir(parents=True, exist_ok=True)
+    open_dread_rando.patch_with_status_update(romfs, mods_dir, patch_data, progress)
+
+    # Keep the generated configuration next to the mod, for debugging.
+    mod_path = mods_dir / MOD_NAME
+    (mod_path / "patcher.json").write_text(json.dumps(patch_data, indent=2), encoding="utf-8")
+    return mod_path
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Patch Metroid Dread for Archipelago multiworld."
@@ -257,7 +309,7 @@ def main() -> None:
                         help="Path to the extracted Metroid Dread romfs folder")
     parser.add_argument("--mods-dir", "--output", dest="mods_dir", default=None,
                         help="The emulator's mods folder for Metroid Dread "
-                             "(default: Ryujinx's, %%APPDATA%%/Ryujinx/mods/contents/010093801237c000)")
+                             f"(default: Ryujinx's, {str(default_mods_dir()).replace('%', '%%')})")
     args = parser.parse_args()
 
     patch_path = pathlib.Path(args.patch)
@@ -265,48 +317,24 @@ def main() -> None:
         sys.exit(f"Patch file not found: {patch_path}")
 
     romfs_path = pathlib.Path(args.romfs)
-    if not romfs_path.exists():
-        sys.exit(f"romfs path not found: {romfs_path}")
+    romfs_error = check_romfs(romfs_path)
+    if romfs_error:
+        sys.exit(romfs_error)
 
     patch = read_patch_file(patch_path)
     print(f"Patch: {patch['player_name']} - seed {patch['seed']}")
 
-    if args.mods_dir:
-        mods_dir = pathlib.Path(args.mods_dir)
-    else:
-        mods_dir = (
-            pathlib.Path(os.environ.get("APPDATA", "~"))
-            / "Ryujinx" / "mods" / "contents" / "010093801237c000"
-        )
-    mods_dir.mkdir(parents=True, exist_ok=True)
-    mod_path = mods_dir / MOD_NAME
-    print(f"Output: {mod_path}")
+    mods_dir = pathlib.Path(args.mods_dir) if args.mods_dir else default_mods_dir()
+    print(f"Output: {mods_dir / MOD_NAME}")
 
-    pickup_data = _load_pickup_data()
-    patch_data  = _build_patch_data(patch, pickup_data)
-
-    try:
-        import open_dread_rando
-    except ImportError:
-        sys.exit(
-            "open-dread-rando is not installed.\n"
-            "Run: pip install open-dread-rando==2.20.1"
-        )
+    def progress(fraction: float, msg: str) -> None:
+        print(f"  [{min(fraction, 1.0):6.1%}] {msg}")
 
     print("Running open-dread-rando...")
-
-    def progress(percent: float, msg: str) -> None:
-        print(f"  [{percent:5.1f}%] {msg}")
-
-    open_dread_rando.patch_with_status_update(
-        romfs_path,
-        mods_dir,
-        patch_data,
-        progress,
-    )
-
-    # Keep the generated configuration next to the mod, for debugging.
-    (mod_path / "patcher.json").write_text(json.dumps(patch_data, indent=2), encoding="utf-8")
+    try:
+        mod_path = patch_game(patch, romfs_path, mods_dir, progress)
+    except ImportError as exc:
+        sys.exit(str(exc))
 
     print(f"\nDone! Mod installed at:\n  {mod_path}")
     print("Make sure it is the only enabled Metroid Dread mod in your emulator.")

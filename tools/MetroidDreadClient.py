@@ -578,6 +578,8 @@ class MetroidDreadContext(CommonContext):
         self.patch = patch
         self.auth = self.username = patch["player_name"]
         logger.info("Opened patch for %s (seed %s).", patch["player_name"], patch["seed"])
+        if self.ui:
+            self.ui.patch_tab.refresh()
         return read_patch_manifest(path).get("server") or None
 
     def open_patch_dialog(self) -> None:
@@ -734,6 +736,7 @@ class MetroidDreadContext(CommonContext):
 
         from kivy.metrics import dp
         from kivymd.uix.button import MDButton, MDButtonText
+        from patch_tab import PatchTab
 
         class MetroidDreadManager(GameManager):
             logging_pairs = [("Client", "Archipelago")]
@@ -747,6 +750,9 @@ class MetroidDreadContext(CommonContext):
                 open_button.height = self.server_connect_bar.height
                 open_button.bind(on_press=lambda _: self.ctx.open_patch_dialog())
                 self.connect_layout.add_widget(open_button)
+
+                self.patch_tab = PatchTab(self.ctx)
+                self.add_client_tab("Patch", self.patch_tab)
                 return container
 
         self.ui = MetroidDreadManager(self)

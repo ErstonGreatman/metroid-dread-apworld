@@ -58,13 +58,15 @@ it to you from the output zip.
 Every seed needs its own patch. The patch writes the mod to your emulator's mods folder as `DreadRandovania`, together
 with the network mod the client uses to talk to the game.
 
+- **Metroid Dread Client app:** click **Open .apdr** and choose your patch file, then on the **Patch** tab choose
+  the game files (RomFS) and mods folders once and click **Patch game**.
 - **Launcher:** set **romfs Path** and **Mods Output Folder** under **Game Settings**, then click **Patch Game…** and
   choose the `.apdr` file.
 - **Command line:**
   `python tools/MetroidDreadPatcher.py AP_<seed>_<name>.apdr --romfs <romfs folder> --mods-dir <mods folder>`
 
 The Ryujinx mods folder for Metroid Dread is `%APPDATA%\Ryujinx\mods\contents\010093801237c000` (for a portable
-install, `<ryujinx>\portable\mods\contents\010093801237c000`). Patching takes a few minutes.
+install, `<ryujinx>\portable\mods\contents\010093801237c000`). Patching takes a few seconds.
 
 Each patch replaces the previous `DreadRandovania` mod. Make sure no other Metroid Dread randomizer mod is enabled.
 
