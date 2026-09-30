@@ -73,12 +73,5 @@ FILLER_ITEM_NAME = "Missile Tank"
 # missile-only boss strategies, and every such fight has other options.
 LOGICAL_MISSILE_TANKS = 20
 
-# Convenience sets used by the World
+# Samus always starts with these.
 STARTING_ITEMS = {"Slide", "Missiles"}
-MAJOR_ITEMS = {
-    name
-    for name, data in ITEM_TABLE.items()
-    if data.classification in (ItemClassification.progression, ItemClassification.useful)
-    and name not in STARTING_ITEMS
-    and not name.startswith("Metroid DNA")
-}

@@ -7,9 +7,7 @@ __pycache__/
 .venv/
 
 # ── Reference codebases ───────────────────────────────────────────────────────
-# Clone these locally; see setup instructions in the README.
-# Archipelago: https://github.com/ArchipelagoMW/Archipelago
-# Randovania:  https://github.com/randovania/randovania
+# A local Archipelago checkout for development (https://github.com/ArchipelagoMW/Archipelago).
 reference/
 
 # ── Generated output ──────────────────────────────────────────────────────────

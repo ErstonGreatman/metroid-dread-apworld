@@ -61,7 +61,7 @@ with the network mod the client uses to talk to the game.
 - **Launcher:** set **romfs Path** and **Mods Output Folder** under **Game Settings**, then click **Patch Game…** and
   choose the `.apdr` file.
 - **Command line:**
-  `python tools/patch.py AP_<seed>_<name>.apdr --romfs <romfs folder> --mods-dir <mods folder>`
+  `python tools/MetroidDreadPatcher.py AP_<seed>_<name>.apdr --romfs <romfs folder> --mods-dir <mods folder>`
 
 The Ryujinx mods folder for Metroid Dread is `%APPDATA%\Ryujinx\mods\contents\010093801237c000` (for a portable
 install, `<ryujinx>\portable\mods\contents\010093801237c000`). Patching takes a few minutes.

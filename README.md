@@ -241,8 +241,8 @@ python tools/generate.py players/Player1.yaml --archipelago /path/to/Archipelago
 
 **Patch the game**
 ```bash
-python tools/patch.py output/AP_<seed>_P1_Player1.apdr --romfs /path/to/romfs
-python tools/patch.py output/AP_<seed>_P1_Player1.apdr --romfs /path/to/romfs --mods-dir /path/to/mods/010093801237c000
+python tools/MetroidDreadPatcher.py output/AP_<seed>_P1_Player1.apdr --romfs /path/to/romfs
+python tools/MetroidDreadPatcher.py output/AP_<seed>_P1_Player1.apdr --romfs /path/to/romfs --mods-dir /path/to/mods/010093801237c000
 ```
 
 **Connect the client**
@@ -273,23 +273,25 @@ metroid-dread-apworld/
 ├── launcher.spec        # PyInstaller build spec
 ├── requirements.txt     # Runtime dependencies
 ├── metroid_dread/       # Archipelago world package source
-│   ├── __init__.py
+│   ├── __init__.py          # The world: item pool, options, patch output
 │   ├── Items.py
 │   ├── Locations.py
 │   ├── Options.py
 │   ├── Logic.py             # Builds regions and rules from data/logic.json
+│   ├── Hints.py             # Navigation Station and Metroid DNA hints
 │   ├── Container.py         # The .apdr patch file format
 │   ├── archipelago.json     # APWorld manifest
-│   ├── pickup_data.json
-│   └── data/logic.json      # Logic exported from Randovania's Dread database
+│   ├── pickup_data.json     # Where each pickup is in the game (used by the patcher)
+│   ├── data/logic.json      # Logic exported from Randovania's Dread database
+│   └── docs/                # Game info page and setup guide
 ├── tools/
-│   ├── _common.py           # Shared helpers (Archipelago path, apworld build)
+│   ├── _common.py           # Shared helpers (Archipelago path, apworld build, .apdr reading)
 │   ├── generate.py          # Seed generation wrapper
-│   ├── patch.py             # ROM patching wrapper
 │   ├── build_apworld.py     # Package the .apworld file
 │   ├── MetroidDreadPatcher.py   # Applies .apdr via open-dread-rando
 │   ├── MetroidDreadClient.py    # Archipelago client
 │   ├── test_generate.py     # Generation smoke test
+│   ├── fake_dread.py        # Stand-in for the game, for testing the client (dev only)
 │   ├── export_logic.py      # Regenerate data/logic.json from Randovania (dev only)
 │   └── validate_logic.py    # Compare the logic against Randovania (dev only)
 ├── players/             # Player YAML configs
@@ -332,6 +334,6 @@ checks but only ever hold filler, so nothing important is ever behind a trick.
 
 This project was built with [Claude Code](https://claude.ai/code) — partially as an experiment to see what was possible, and partially because Metroid Dread didn't have an Archipelago world and we wanted to play it with friends.
 
-The starting point was [`metroid_dread_ap_prep.md`](metroid_dread_ap_prep.md), a design document that laid out the item pool, location list, logic rules, and client architecture before any code was written. Everything from the world logic to the launcher to the GitHub Actions release pipeline was developed through that session.
+It started from a design document that laid out the item pool, location list, logic rules and client architecture before any code was written. Everything from the world logic to the launcher to the GitHub Actions release pipeline was developed from there.
 
 If something is broken or incomplete, pull requests are very welcome.

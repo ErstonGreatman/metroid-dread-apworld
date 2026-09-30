@@ -53,7 +53,7 @@ ITEMS = {
 # Randovania ammo resources -> derived quantities computed by the world
 QUANTITIES = {"MissileAmmo": "@missile_ammo", "PBAmmo": "@power_bomb_ammo"}
 
-ITEM, EVENT = "ITEM", "EVENT"
+ITEM = "ITEM"   # Randovania resource type name
 
 
 def _load(randovania_dir: str):

@@ -6,7 +6,7 @@ Requirements:
   pip install open-dread-rando==2.20.1
 
 Usage:
-  python MetroidDreadPatcher.py <patch.apdr> --romfs <path/to/romfs> [--output <mods_dir>]
+  python tools/MetroidDreadPatcher.py <patch.apdr> --romfs <path/to/romfs> [--mods-dir <mods_dir>]
 
 The romfs path should be the extracted game romfs folder (contains folders such as
 actors/, gui/, maps/, etc.). In Ryujinx: right-click the game > Extract Data > RomFS.
@@ -255,7 +255,7 @@ def main() -> None:
     parser.add_argument("patch", help="Path to the .apdr patch file")
     parser.add_argument("--romfs", required=True,
                         help="Path to the extracted Metroid Dread romfs folder")
-    parser.add_argument("--output", default=None,
+    parser.add_argument("--mods-dir", "--output", dest="mods_dir", default=None,
                         help="The emulator's mods folder for Metroid Dread "
                              "(default: Ryujinx's, %%APPDATA%%/Ryujinx/mods/contents/010093801237c000)")
     args = parser.parse_args()
@@ -271,8 +271,8 @@ def main() -> None:
     patch = read_patch_file(patch_path)
     print(f"Patch: {patch['player_name']} - seed {patch['seed']}")
 
-    if args.output:
-        mods_dir = pathlib.Path(args.output)
+    if args.mods_dir:
+        mods_dir = pathlib.Path(args.mods_dir)
     else:
         mods_dir = (
             pathlib.Path(os.environ.get("APPDATA", "~"))
@@ -311,7 +311,7 @@ def main() -> None:
     print(f"\nDone! Mod installed at:\n  {mod_path}")
     print("Make sure it is the only enabled Metroid Dread mod in your emulator.")
     print("\nThen launch the game and connect the client:")
-    print(f'  python MetroidDreadClient.py --game-ip 127.0.0.1')
+    print('  python MetroidDreadClient.py --game-ip 127.0.0.1')
 
 
 if __name__ == "__main__":

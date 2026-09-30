@@ -501,7 +501,7 @@ class App(tk.Tk):
 
         self._run_subprocess(
             [python, str(_TOOLS / "MetroidDreadPatcher.py"),
-             apdr, "--romfs", romfs, "--output", mods_base],
+             apdr, "--romfs", romfs, "--mods-dir", mods_base],
             label="Patch Game",
         )
 

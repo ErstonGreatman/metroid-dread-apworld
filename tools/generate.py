@@ -95,7 +95,7 @@ def main() -> None:
 
     print(f"\nStart server:  python \"{ap / 'MultiServer.py'}\" \"{out_file}\"")
     if patches:
-        print(f"Patch game:    python \"{ROOT / 'tools' / 'patch.py'}\" \"{patches[0]}\" --romfs <romfs> --mods-dir <mods folder>")
+        print(f"Patch game:    python \"{ROOT / 'tools' / 'MetroidDreadPatcher.py'}\" \"{patches[0]}\" --romfs <romfs> --mods-dir <mods folder>")
     print(f"Connect client: python \"{ROOT / 'tools' / 'MetroidDreadClient.py'}\" localhost:38281")
 
 
