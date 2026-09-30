@@ -30,7 +30,11 @@ def main() -> None:
         sys.exit("PyInstaller is not installed. Run: pip install pyinstaller")
     ap = resolve_ap_path(args.archipelago).resolve()
 
-    env = dict(os.environ, DREAD_AP_PATH=str(ap), SKIP_REQUIREMENTS_UPDATE="1")
+    env = dict(os.environ, DREAD_AP_PATH=str(ap), SKIP_REQUIREMENTS_UPDATE="1",
+               # PyInstaller imports KivyMD to find its hooks, and KivyMD's fonts ask Kivy for the
+               # screen DPI, which opens a window: on build machines without a display or GPU that
+               # fails or hangs. Fixed metrics answer without one. (Build only; the app is unaffected.)
+               KIVY_DPI="96", KIVY_METRICS_DENSITY="1", KIVY_METRICS_FONTSCALE="1", KIVY_NO_ARGS="1")
     subprocess.run(
         [sys.executable, "-m", "PyInstaller", "--noconfirm",
          "--distpath", str(ROOT / "dist"), "--workpath", str(ROOT / "build"),

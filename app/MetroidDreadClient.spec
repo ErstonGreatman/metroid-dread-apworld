@@ -1,14 +1,14 @@
 # PyInstaller spec for the standalone Metroid Dread app. Build with tools/build_app.py,
 # which sets DREAD_AP_PATH to the Archipelago source checkout whose modules get bundled.
+import importlib.util
 import os
 import pathlib
 import sys
 
-from PyInstaller.utils.hooks import collect_all
-
 ROOT = pathlib.Path(SPECPATH).parent
 AP = pathlib.Path(os.environ["DREAD_AP_PATH"])
-KIVY_DATA = pathlib.Path(__import__("kivy").__file__).parent / "data"
+# Found without importing Kivy: nothing in the build may open a window (see hooks/hook-kivy.py).
+KIVY_DATA = pathlib.Path(importlib.util.find_spec("kivy").submodule_search_locations[0]) / "data"
 
 
 def tree(src: pathlib.Path, dest: str) -> list[tuple[str, str]]:
@@ -28,15 +28,13 @@ datas = (
     + tree(AP / "worlds" / "generic", "worlds/generic")
     + tree(ROOT / "metroid_dread", "worlds/metroid_dread")
 )
-# KivyMD imports some modules by name from its layout strings.
-kivymd_datas, kivymd_binaries, kivymd_hidden = collect_all("kivymd")
 
 a = Analysis(
     [str(ROOT / "app" / "dread_app.py")],
     pathex=[str(ROOT / "tools"), str(AP)],
-    binaries=kivymd_binaries,
-    datas=datas + kivymd_datas,
-    hiddenimports=kivymd_hidden,
+    datas=datas,
+    # Our Kivy and KivyMD hooks replace theirs, which import Kivy's window (see hooks/hook-kivy.py).
+    hookspath=[str(ROOT / "app" / "hooks")],
 )
 pyz = PYZ(a.pure)
 exe = EXE(

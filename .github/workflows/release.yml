@@ -44,6 +44,7 @@ jobs:
           - os: ubuntu-22.04      # an older glibc, so the build runs on more distributions
             name: Linux
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30   # a build that hangs (e.g. on a window) fails instead of running for hours
     steps:
       - uses: actions/checkout@v4
 
@@ -68,6 +69,7 @@ jobs:
       # --self-test loads everything the app needs except the window and fails the build if anything is missing.
       - name: Self-test (Windows)
         if: runner.os == 'Windows'
+        timeout-minutes: 5
         shell: pwsh
         run: |
           $p = Start-Process dist\MetroidDreadClient\MetroidDreadClient.exe -ArgumentList '--self-test' -Wait -PassThru
@@ -76,10 +78,12 @@ jobs:
 
       - name: Self-test (macOS)
         if: runner.os == 'macOS'
+        timeout-minutes: 5
         run: dist/MetroidDreadClient.app/Contents/MacOS/MetroidDreadClient --self-test
 
       - name: Self-test (Linux)
         if: runner.os == 'Linux'
+        timeout-minutes: 5
         run: dist/MetroidDreadClient/MetroidDreadClient --self-test
 
       # Remove what the self-test wrote next to the app, then zip it.
