@@ -28,7 +28,7 @@ class MetroidDreadWeb(WebWorld):
             "English",
             "setup_en.md",
             "setup/en",
-            ["Your Name Here"],
+            ["Erston Greatman"],
         )
     ]
 
