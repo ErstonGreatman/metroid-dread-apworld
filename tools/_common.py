@@ -4,6 +4,7 @@ Shared helpers for the command-line tools and the launcher.
   resolve_ap_path()  — locate an Archipelago installation
   install_world()    — make metroid_dread importable from that installation
   build_apworld()    — package metroid_dread/ as metroid_dread.apworld
+  read_patch_file()  — load the patch data from a .apdr file
 """
 from __future__ import annotations
 
@@ -124,3 +125,15 @@ def build_apworld(out: pathlib.Path) -> list[str]:
         zf.writestr("metroid_dread/archipelago.json", json.dumps(manifest, indent=2))
         included.append("metroid_dread/archipelago.json")
     return included
+
+
+def read_patch_file(path: pathlib.Path | str) -> dict:
+    """
+    Load the patch data from a .apdr file: a zip holding archipelago.json and
+    patch.json. Older .apdr files, which were the plain JSON, are accepted too.
+    """
+    path = pathlib.Path(path)
+    if not zipfile.is_zipfile(path):
+        return json.loads(path.read_text(encoding="utf-8"))
+    with zipfile.ZipFile(path) as zf:
+        return json.loads(zf.read("patch.json"))

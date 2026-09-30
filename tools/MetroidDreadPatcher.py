@@ -27,6 +27,8 @@ import pathlib
 import sys
 from typing import Any
 
+from _common import read_patch_file
+
 # ---------------------------------------------------------------------------
 # Starting-item mapping: AP item name → {game_item_id: quantity}
 # Mirrors ITEM_PROGRESSION in MetroidDreadClient.py but structured as a dict
@@ -266,7 +268,7 @@ def main() -> None:
     if not romfs_path.exists():
         sys.exit(f"romfs path not found: {romfs_path}")
 
-    patch = json.loads(patch_path.read_text(encoding="utf-8"))
+    patch = read_patch_file(patch_path)
     print(f"Patch: {patch['player_name']} - seed {patch['seed']}")
 
     if args.output:

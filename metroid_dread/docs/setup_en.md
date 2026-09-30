@@ -47,8 +47,11 @@ The options are:
 
 ## Generating a game
 
-Generate as with any Archipelago game. The output zip contains a file named `AP_<seed>_<your name>.apdr` for each
-Metroid Dread player. The host sends that file to the Metroid Dread player; it is needed to patch the game.
+Generate as with any Archipelago game. The output zip contains a patch file, `AP_<seed>_P<slot>_<your name>.apdr`,
+for each Metroid Dread player; it is needed to patch the game.
+
+If the game is hosted on the Archipelago website, download your `.apdr` from the room page. Otherwise, the host sends
+it to you from the output zip.
 
 ## Patching the game
 

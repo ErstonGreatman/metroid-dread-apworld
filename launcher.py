@@ -39,7 +39,7 @@ _PLAYERS = _HERE / "players"
 _SETTINGS_FILE = _HERE / "settings.local.json"
 
 sys.path.insert(0, str(_TOOLS))
-from _common import APWORLD_NAME, build_apworld  # noqa: E402
+from _common import APWORLD_NAME, build_apworld, read_patch_file  # noqa: E402
 
 _GAME = "Metroid Dread"
 
@@ -474,7 +474,7 @@ class App(tk.Tk):
             return
 
         try:
-            patch_data = json.loads(pathlib.Path(apdr).read_text(encoding="utf-8"))
+            patch_data = read_patch_file(apdr)
             player = patch_data["player_name"]
             seed   = patch_data["seed"]
         except Exception as exc:

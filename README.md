@@ -171,12 +171,14 @@ mods (for example an older Randovania export) so only one is active.
    ```bash
    python reference/archipelago/MultiServer.py output/AP_<seed>.archipelago
    ```
-4. Share the `.apdr` file with the Metroid Dread player.
+4. Share the `.apdr` file (in the output zip) with the Metroid Dread player. If you host on the
+   Archipelago website instead, players download it from the room page.
 
 ### If someone else is hosting
 
 1. Share your YAML (exported from the launcher) with the host.
-2. The host runs generation and sends you back an `.apdr` file.
+2. The host runs generation and sends you back an `.apdr` file (or you download it from the
+   room page, if the game is hosted on the Archipelago website).
 3. Use **Patch Game** in the launcher to apply it.
 
 ### Adding Metroid Dread support to a host's Archipelago
@@ -239,8 +241,8 @@ python tools/generate.py players/Player1.yaml --archipelago /path/to/Archipelago
 
 **Patch the game**
 ```bash
-python tools/patch.py output/AP_<seed>_Player1.apdr --romfs /path/to/romfs
-python tools/patch.py output/AP_<seed>_Player1.apdr --romfs /path/to/romfs --mods-dir /path/to/mods/010093801237c000
+python tools/patch.py output/AP_<seed>_P1_Player1.apdr --romfs /path/to/romfs
+python tools/patch.py output/AP_<seed>_P1_Player1.apdr --romfs /path/to/romfs --mods-dir /path/to/mods/010093801237c000
 ```
 
 **Connect the client**
@@ -276,6 +278,7 @@ metroid-dread-apworld/
 │   ├── Locations.py
 │   ├── Options.py
 │   ├── Logic.py             # Builds regions and rules from data/logic.json
+│   ├── Container.py         # The .apdr patch file format
 │   ├── archipelago.json     # APWorld manifest
 │   ├── pickup_data.json
 │   └── data/logic.json      # Logic exported from Randovania's Dread database

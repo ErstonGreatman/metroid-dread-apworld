@@ -1,5 +1,4 @@
 """Metroid Dread Archipelago world."""
-import json
 import pathlib
 import uuid
 from typing import Any, Dict, List
@@ -14,6 +13,7 @@ from .Items import (
     STARTING_ITEMS,
     DreadItem,
 )
+from .Container import PATCH_FILE_ENDING, MetroidDreadContainer
 from .Hints import dna_hints, navigation_hints
 from .Locations import LOCATION_TABLE, DREAD_LOCATION_BASE
 from .Logic import completion_rule, create_regions
@@ -147,8 +147,10 @@ class MetroidDreadWorld(World):
             "dna_hints": dna_hints(self),
         }
 
-        out_path = pathlib.Path(output_directory) / f"AP_{self.multiworld.seed}_{player_name}.apdr"
-        out_path.write_text(json.dumps(patch, indent=2), encoding="utf-8")
+        # AP_<seed>_P<slot>_<name>: the Archipelago website finds the slot by this name.
+        out_path = pathlib.Path(output_directory) / (
+            self.multiworld.get_out_file_name_base(self.player) + PATCH_FILE_ENDING)
+        MetroidDreadContainer(patch, str(out_path), self.player, player_name).write()
 
     # ── Internal helpers ─────────────────────────────────────────────────────────
 
