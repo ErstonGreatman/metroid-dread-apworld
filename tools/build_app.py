@@ -34,7 +34,11 @@ def main() -> None:
                # PyInstaller imports KivyMD to find its hooks, and KivyMD's fonts ask Kivy for the
                # screen DPI, which opens a window: on build machines without a display or GPU that
                # fails or hangs. Fixed metrics answer without one. (Build only; the app is unaffected.)
-               KIVY_DPI="96", KIVY_METRICS_DENSITY="1", KIVY_METRICS_FONTSCALE="1", KIVY_NO_ARGS="1")
+               KIVY_DPI="96", KIVY_METRICS_DENSITY="1", KIVY_METRICS_FONTSCALE="1", KIVY_NO_ARGS="1",
+               # On Windows, PyInstaller also imports modules in helper processes while looking for
+               # DLLs, and one opens a window anyway. Without a GPU, Kivy's real OpenGL backend would
+               # then wait forever on its "OpenGL 2.0 not supported" message box; the mock one doesn't.
+               KIVY_GL_BACKEND="mock")
     subprocess.run(
         [sys.executable, "-m", "PyInstaller", "--noconfirm",
          "--distpath", str(ROOT / "dist"), "--workpath", str(ROOT / "build"),

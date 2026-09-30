@@ -19,11 +19,18 @@ if getattr(sys, "frozen", False):
     import Utils
 
     # Archipelago keeps logs and settings in user_path(), which in this bundle
-    # would be the hidden _internal folder. Use the app's own folder instead, or
-    # Archipelago's home folder on macOS, where the .app bundle is read-only.
+    # would be the hidden _internal folder. Use the app's own folder instead; on
+    # macOS (the .app bundle is read-only) or where it can't be written, the app's
+    # own data folder. Not Archipelago's home folder: that would share settings
+    # with a real Archipelago install, and setting it up copies files this bundle
+    # doesn't have.
     app_dir = os.path.dirname(sys.executable)
     if not Utils.is_macos and os.access(app_dir, os.W_OK):
         Utils.user_path.cached_path = app_dir
+    else:
+        import platformdirs
+        Utils.user_path.cached_path = platformdirs.user_data_dir("MetroidDreadClient", appauthor=False)
+        os.makedirs(Utils.user_path.cached_path, exist_ok=True)
 else:
     sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "tools"))
 
