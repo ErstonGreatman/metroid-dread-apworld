@@ -774,6 +774,7 @@ class MetroidDreadContext(CommonContext):
         from kvui import GameManager
 
         from kivy.metrics import dp
+        from kivy.uix.scrollview import ScrollView
         from kivymd.uix.button import MDButton, MDButtonText
         from kivy.clock import Clock
         from options_tab import OptionsTab
@@ -823,6 +824,12 @@ class MetroidDreadContext(CommonContext):
                 except Exception:
                     logger.exception("Could not create the %s tab", title)
                     return None
+                # Kivy's scrollbars can't be clicked or dragged by default. Give the tab's scroll
+                # views the settings Archipelago's own tabs use: a 12dp bar that can be grabbed.
+                for widget in tab.walk():
+                    if isinstance(widget, ScrollView):
+                        widget.scroll_type = ["content", "bars"]
+                        widget.bar_width = dp(12)
                 self.add_client_tab(title, tab)
                 return tab
 
