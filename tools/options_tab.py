@@ -15,7 +15,7 @@ from kivy.uix.widget import Widget
 from kivymd.uix.boxlayout import MDBoxLayout
 from kivymd.uix.button import MDButton, MDButtonText
 from kivymd.uix.label import MDLabel
-from kivymd.uix.scrollview import MDScrollView
+from kivy.uix.scrollview import ScrollView
 from kivymd.uix.selectioncontrol import MDCheckbox, MDSwitch
 
 import Utils
@@ -90,7 +90,7 @@ class OptionsTab(MDBoxLayout):
         form.add_widget(_label(
             "Save the YAML and send it to whoever generates the multiworld. They also need the "
             "metroid_dread.apworld file installed in their Archipelago.", theme_text_color="Secondary"))
-        scroll = MDScrollView(do_scroll_x=False)
+        scroll = ScrollView(do_scroll_x=False)
         scroll.add_widget(form)
         self.add_widget(scroll)
 

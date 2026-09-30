@@ -15,7 +15,7 @@ from kivymd.uix.boxlayout import MDBoxLayout
 from kivymd.uix.button import MDButton, MDButtonText
 from kivymd.uix.gridlayout import MDGridLayout
 from kivymd.uix.label import MDLabel
-from kivymd.uix.scrollview import MDScrollView
+from kivy.uix.scrollview import ScrollView
 from kivymd.uix.selectioncontrol import MDSwitch
 
 from tracker import EXPANSIONS, UPGRADE_GROUPS, TrackerState
@@ -42,8 +42,8 @@ def _dim(text: str) -> str:
     return f"[color={DIM}]{text}[/color]"
 
 
-def _scrolling(content: MDBoxLayout) -> MDScrollView:
-    scroll = MDScrollView(do_scroll_x=False)
+def _scrolling(content: MDBoxLayout) -> ScrollView:
+    scroll = ScrollView(do_scroll_x=False)
     scroll.add_widget(content)
     return scroll
 

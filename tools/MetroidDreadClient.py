@@ -774,6 +774,7 @@ class MetroidDreadContext(CommonContext):
         from kvui import GameManager
 
         from kivy.metrics import dp
+        from kivy.effects.scroll import ScrollEffect
         from kivy.uix.scrollview import ScrollView
         from kivymd.uix.button import MDButton, MDButtonText
         from kivy.clock import Clock
@@ -825,11 +826,13 @@ class MetroidDreadContext(CommonContext):
                     logger.exception("Could not create the %s tab", title)
                     return None
                 # Kivy's scrollbars can't be clicked or dragged by default. Give the tab's scroll
-                # views the settings Archipelago's own tabs use: a 12dp bar that can be grabbed.
+                # views the settings of Archipelago's own log tabs (data/client.kv): a 12dp bar
+                # that can be grabbed, and scrolling that stops at the ends instead of bouncing.
                 for widget in tab.walk():
                     if isinstance(widget, ScrollView):
                         widget.scroll_type = ["content", "bars"]
                         widget.bar_width = dp(12)
+                        widget.effect_cls = ScrollEffect
                 self.add_client_tab(title, tab)
                 return tab
 
