@@ -1,0 +1,44 @@
+"""
+Build the standalone Metroid Dread app with PyInstaller.
+
+Usage:
+    python tools/build_app.py [--archipelago <path>]
+
+Output: dist/MetroidDreadClient/ (run MetroidDreadClient, or MetroidDreadClient.exe
+on Windows). Needs PyInstaller, this project's requirements and Archipelago's, all
+in the Python running this script. The Archipelago source checkout (AP_PATH or
+--archipelago) supplies the bundled Archipelago modules.
+"""
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import os
+import subprocess
+import sys
+
+from _common import ROOT, resolve_ap_path
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Build the standalone Metroid Dread app.")
+    parser.add_argument("--archipelago", default=None, metavar="PATH",
+                        help="Path to an Archipelago source checkout (overrides AP_PATH)")
+    args = parser.parse_args()
+
+    if importlib.util.find_spec("PyInstaller") is None:
+        sys.exit("PyInstaller is not installed. Run: pip install pyinstaller")
+    ap = resolve_ap_path(args.archipelago).resolve()
+
+    env = dict(os.environ, DREAD_AP_PATH=str(ap), SKIP_REQUIREMENTS_UPDATE="1")
+    subprocess.run(
+        [sys.executable, "-m", "PyInstaller", "--noconfirm",
+         "--distpath", str(ROOT / "dist"), "--workpath", str(ROOT / "build"),
+         str(ROOT / "app" / "MetroidDreadClient.spec")],
+        env=env, check=True,
+    )
+    print(f"\nBuilt {ROOT / 'dist' / 'MetroidDreadClient'}")
+
+
+if __name__ == "__main__":
+    main()

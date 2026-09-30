@@ -247,9 +247,19 @@ python tools/MetroidDreadPatcher.py output/AP_<seed>_P1_Player1.apdr --romfs /pa
 
 **Connect the client**
 ```bash
+python tools/MetroidDreadClient.py output/AP_<seed>_P1_Player1.apdr   # slot name (and server, if known) from the file
 python tools/MetroidDreadClient.py --game-ip 127.0.0.1 archipelago.gg:38281
 python tools/MetroidDreadClient.py --archipelago /path/to/Archipelago archipelago.gg:38281
 ```
+
+**Build the standalone app** (Metroid Dread Client, no Python needed to run it)
+```bash
+pip install pyinstaller
+python tools/build_app.py --archipelago /path/to/Archipelago   # -> dist/MetroidDreadClient/
+python app/dread_app.py                                         # or run the app from source
+```
+The build needs this project's requirements and Archipelago's in the same Python, and bundles
+Archipelago's client modules from that checkout. PyInstaller builds for the OS it runs on.
 
 **Package the .apworld**
 ```bash
@@ -272,6 +282,9 @@ metroid-dread-apworld/
 ├── launcher.py          # GUI launcher
 ├── launcher.spec        # PyInstaller build spec
 ├── requirements.txt     # Runtime dependencies
+├── app/                 # The standalone Metroid Dread Client
+│   ├── dread_app.py         # Entry point
+│   └── MetroidDreadClient.spec  # PyInstaller build spec (use tools/build_app.py)
 ├── metroid_dread/       # Archipelago world package source
 │   ├── __init__.py          # The world: item pool, options, patch output
 │   ├── Items.py
@@ -288,6 +301,7 @@ metroid-dread-apworld/
 │   ├── _common.py           # Shared helpers (Archipelago path, apworld build, .apdr reading)
 │   ├── generate.py          # Seed generation wrapper
 │   ├── build_apworld.py     # Package the .apworld file
+│   ├── build_app.py         # Build the standalone app with PyInstaller
 │   ├── MetroidDreadPatcher.py   # Applies .apdr via open-dread-rando
 │   ├── MetroidDreadClient.py    # Archipelago client
 │   ├── test_generate.py     # Generation smoke test

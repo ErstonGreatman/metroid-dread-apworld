@@ -6,6 +6,7 @@ open-dread-rando-exlaunch TCP socket server (port 6969).
 
 Usage:
     python MetroidDreadClient.py [server_address] [--password PASSWORD]
+    python MetroidDreadClient.py <patch.apdr>     (slot name, and server if known, from the file)
     python MetroidDreadClient.py --game-ip 192.168.1.x [server_address]
     python MetroidDreadClient.py --archipelago /path/to/Archipelago [server_address]
 """
@@ -16,18 +17,22 @@ import asyncio
 import json
 import logging
 import struct
+import sys
 from enum import IntEnum
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from _common import resolve_ap_path, use_archipelago
+from _common import read_patch_file, read_patch_manifest, resolve_ap_path, use_archipelago
 
 # Archipelago must be importable before CommonClient; --archipelago is parsed
-# early here and accepted again by the full parser in launch().
-_pre_parser = argparse.ArgumentParser(add_help=False)
-_pre_parser.add_argument("--archipelago", default=None)
-use_archipelago(resolve_ap_path(_pre_parser.parse_known_args()[0].archipelago))
+# early here and accepted again by the full parser in launch(). The standalone
+# app bundles Archipelago's modules, so there is nothing to find.
+if not getattr(sys, "frozen", False):
+    _pre_parser = argparse.ArgumentParser(add_help=False)
+    _pre_parser.add_argument("--archipelago", default=None)
+    use_archipelago(resolve_ap_path(_pre_parser.parse_known_args()[0].archipelago))
 
 from CommonClient import CommonContext, server_loop, gui_enabled, get_base_parser, handle_url_arg, logger
+from Utils import async_start, open_filename
 from NetUtils import ClientStatus
 import Utils
 
@@ -295,7 +300,7 @@ class DreadGameInterface:
         if self.is_connected():
             return None
         try:
-            self.logger.info("Connecting to %s:%d", ip, self.port)
+            self.logger.debug("Connecting to %s:%d", ip, self.port)
             reader, writer = await asyncio.wait_for(
                 asyncio.open_connection(ip, self.port), timeout=10
             )
@@ -345,8 +350,8 @@ class DreadGameInterface:
             return None
 
         except Exception as exc:
-            msg = f"Unable to connect to {ip}:{self.port}: ({type(exc).__name__}) {exc}"
-            self.logger.warning(msg)
+            msg = f"{type(exc).__name__}: {exc}"
+            self.logger.debug("Unable to connect to %s:%d: %s", ip, self.port, msg)
             self._cleanup()
             return msg
 
@@ -559,6 +564,42 @@ class MetroidDreadContext(CommonContext):
         self._sync_task: Optional[asyncio.Task] = None
         self._background_tasks: Set[asyncio.Task] = set()
 
+        self.patch: Optional[Dict[str, Any]] = None   # contents of the opened .apdr
+
+    # ── Patch file ───────────────────────────────────────────────────────────
+
+    def load_patch_file(self, path: str) -> Optional[str]:
+        """
+        Open a .apdr: its player name becomes the slot name, so there is no
+        prompt. Returns the server address stored in it (set when the file was
+        downloaded from an Archipelago room page), or None.
+        """
+        patch = read_patch_file(path)
+        self.patch = patch
+        self.auth = self.username = patch["player_name"]
+        logger.info("Opened patch for %s (seed %s).", patch["player_name"], patch["seed"])
+        return read_patch_manifest(path).get("server") or None
+
+    def open_patch_dialog(self) -> None:
+        """The GUI's "Open .apdr" button: load a patch file and connect if it names a server."""
+        if self.server and self.server.socket and not self.server.socket.closed:
+            logger.info("Disconnect before opening another patch file.")
+            return
+        path = open_filename("Open Metroid Dread patch", (("Metroid Dread patch", (".apdr",)),))
+        if not path:
+            return
+        try:
+            server = self.load_patch_file(path)
+        except Exception as exc:
+            logger.error("Could not read %s: %s: %s", path, type(exc).__name__, exc)
+            return
+        if server:
+            if self.ui:
+                self.ui.server_connect_bar.text = server
+            async_start(self.connect(server), name="connecting")
+        else:
+            logger.info("Enter the server address and press Connect.")
+
     def _spawn(self, coro: Any) -> None:
         """
         Run a coroutine in the background. asyncio only keeps weak references to
@@ -691,9 +732,22 @@ class MetroidDreadContext(CommonContext):
     def run_gui(self) -> None:
         from kvui import GameManager
 
+        from kivy.metrics import dp
+        from kivymd.uix.button import MDButton, MDButtonText
+
         class MetroidDreadManager(GameManager):
             logging_pairs = [("Client", "Archipelago")]
             base_title = "Archipelago Metroid Dread Client"
+
+            def build(self):
+                container = super().build()
+                # Styled like Archipelago's Connect button next to it.
+                open_button = MDButton(MDButtonText(text="Open .apdr"), style="filled", size=(dp(120), dp(70)),
+                                       size_hint_x=None, size_hint_y=None, radius=5, pos_hint={"center_y": 0.55})
+                open_button.height = self.server_connect_bar.height
+                open_button.bind(on_press=lambda _: self.ctx.open_patch_dialog())
+                self.connect_layout.add_widget(open_button)
+                return container
 
         self.ui = MetroidDreadManager(self)
         self.ui_task = asyncio.create_task(self.ui.async_run(), name="UI")
@@ -770,13 +824,20 @@ class MetroidDreadContext(CommonContext):
     # ── Main sync task ───────────────────────────────────────────────────────
 
     async def game_sync_task(self) -> None:
-        logger.info("Game sync task started. Target: %s:%d", self.game_ip, self.game_interface.port)
+        target = f"{self.game_ip}:{self.game_interface.port}"
+        last_error = None
         while not self.exit_event.is_set():
             if not self.game_interface.is_connected():
                 error = await self.game_interface.connect(self.game_ip)
                 if error:
-                    logger.info("Will retry in %ds: %s", int(_RECONNECT_DELAY), error)
+                    # Say it once, not every few seconds while the game isn't running.
+                    if error != last_error:
+                        logger.info("Waiting for Metroid Dread at %s (%s). Start the game with the mod "
+                                    "enabled; the client keeps trying.", target, error)
+                        last_error = error
                     await asyncio.sleep(_RECONNECT_DELAY)
+                else:
+                    last_error = None
             else:
                 await asyncio.sleep(1.0)
 
@@ -804,16 +865,27 @@ def launch() -> None:
         )
         parser.add_argument(
             "url", nargs="?",
-            help="Server to connect to: host:port, or an archipelago://host:port link"
+            help="A .apdr patch file, a server to connect to (host:port), or an archipelago://host:port link"
         )
         args = parser.parse_args()
+        patch_path = None
         if args.url:
-            if args.url.startswith("archipelago://"):
+            if args.url.lower().endswith(".apdr"):
+                patch_path = args.url
+            elif args.url.startswith("archipelago://"):
                 args = handle_url_arg(args, parser=parser)
             elif not args.connect:
                 args.connect = args.url
 
         ctx = MetroidDreadContext(args.connect, args.password, args.game_ip, args.game_port)
+        if patch_path:
+            try:
+                server = ctx.load_patch_file(patch_path)
+            except Exception as exc:
+                logger.error("Could not read %s: %s: %s", patch_path, type(exc).__name__, exc)
+            else:
+                if server and not ctx.server_address:
+                    ctx.server_address = server
         ctx.server_task = asyncio.create_task(server_loop(ctx), name="ServerLoop")
 
         if gui_enabled:
