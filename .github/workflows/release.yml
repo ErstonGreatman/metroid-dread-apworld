@@ -17,9 +17,9 @@ jobs:
   apworld:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
@@ -27,10 +27,10 @@ jobs:
       - name: Build .apworld
         run: python tools/build_apworld.py dist/metroid_dread.apworld
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: metroid_dread.apworld
           path: dist/metroid_dread.apworld
+          archive: false   # upload the file itself, not a zip of it
 
   app:
     strategy:
@@ -46,9 +46,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30   # a build that hangs (e.g. on a window) fails instead of running for hours
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
@@ -104,22 +104,27 @@ jobs:
           rm -rf dist/MetroidDreadClient/self-test.txt dist/MetroidDreadClient/worlds
           cd dist && zip -r -y MetroidDreadClient-Linux.zip MetroidDreadClient
 
-      - uses: actions/upload-artifact@v4
+      # Already a zip (which keeps the app's permissions), so upload it as is rather than zipped again.
+      - uses: actions/upload-artifact@v7
         with:
-          name: MetroidDreadClient-${{ matrix.name }}
           path: dist/MetroidDreadClient-${{ matrix.name }}.zip
+          archive: false
 
+  # Runs on every build, so collecting the assets is tested too; only a tag publishes them.
   release:
-    if: startsWith(github.ref, 'refs/tags/')
     needs: [apworld, app]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: assets
           merge-multiple: true
 
-      - uses: softprops/action-gh-release@v2
+      - name: List the release assets
+        run: ls -l assets
+
+      - if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
           fail_on_unmatched_files: true
