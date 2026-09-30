@@ -55,6 +55,10 @@ Start Metroid Dread in Ryujinx with the mod enabled. If your patch file came fro
 already connected; otherwise enter the server address at the top and click **Connect**. The client finds the
 game by itself. Keep it open while you play.
 
+While you play, the **Items** tab shows your upgrades, expansions and Metroid DNA; the **Locations** tab lists
+what you can reach now in each area; and the **Stations** tab has each Navigation Station's hint, hidden until
+you choose to see it.
+
 ---
 
 ## Hosting a multiworld with Metroid Dread
@@ -171,7 +175,11 @@ metroid-dread-apworld/
 │   ├── build_apworld.py     # Package the .apworld file
 │   ├── build_app.py         # Build the standalone app with PyInstaller
 │   ├── MetroidDreadPatcher.py   # Applies .apdr via open-dread-rando
-│   ├── MetroidDreadClient.py    # Archipelago client
+│   ├── MetroidDreadClient.py    # Archipelago client (the app's main window)
+│   ├── options_tab.py       # Client tab: player options -> YAML
+│   ├── patch_tab.py         # Client tab: patch the game
+│   ├── tracker.py           # Tracker data and logic (reachable locations)
+│   ├── tracker_tabs.py      # Client tabs: Items, Locations, Stations
 │   ├── test_generate.py     # Generation smoke test
 │   ├── fake_dread.py        # Stand-in for the game, for testing the client (dev only)
 │   ├── export_logic.py      # Regenerate data/logic.json from Randovania (dev only)

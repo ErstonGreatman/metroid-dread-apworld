@@ -108,6 +108,8 @@ class MetroidDreadWorld(World):
             "energy_per_tank": self.options.energy_per_tank.value,
             "required_dna_count": self.options.required_dna_count.value,
             "death_link": bool(self.options.death_link.value),
+            # The client's tracker needs these: the server doesn't send starting items to the client.
+            "starting_items": sorted(self._get_precollected_names()),
         }
 
     def generate_output(self, output_directory: str) -> None:

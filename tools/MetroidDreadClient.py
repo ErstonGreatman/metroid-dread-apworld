@@ -565,6 +565,7 @@ class MetroidDreadContext(CommonContext):
         self._background_tasks: Set[asyncio.Task] = set()
 
         self.patch: Optional[Dict[str, Any]] = None   # contents of the opened .apdr
+        self.logic = None   # tracker.DreadLogic for this slot, built on connecting
 
     # ── Patch file ───────────────────────────────────────────────────────────
 
@@ -580,6 +581,7 @@ class MetroidDreadContext(CommonContext):
         logger.info("Opened patch for %s (seed %s).", patch["player_name"], patch["seed"])
         if self.ui and self.ui.patch_tab:
             self.ui.patch_tab.refresh()
+        self.update_trackers()
         return read_patch_manifest(path).get("server") or None
 
     def open_patch_dialog(self) -> None:
@@ -711,12 +713,49 @@ class MetroidDreadContext(CommonContext):
             starting_missiles = self.slot_data.get("starting_missiles", 15)
             ITEM_PROGRESSION["Missiles"] = [("ITEM_WEAPON_MISSILE_MAX", starting_missiles)]
             logger.info("Connected to server. Starting missiles: %d", starting_missiles)
+            try:
+                from tracker import DreadLogic
+                self.logic = DreadLogic(self.slot_data)
+            except Exception:
+                self.logic = None
+                logger.exception("Could not load the logic for the location tracker")
+            self.update_trackers()
             self._spawn(self.update_death_link(bool(self.slot_data.get("death_link", False))))
             # Resync any locations already collected before server connection
             self._spawn(self._send_new_location_checks())
 
         elif cmd == "ReceivedItems":
             self._spawn(self._try_send_next_item())
+            self.update_trackers()
+
+        elif cmd == "RoomUpdate":
+            self.update_trackers()
+
+    # ── Trackers ─────────────────────────────────────────────────────────────
+
+    def starting_items(self) -> List[str]:
+        """Items the game starts with: the server never sends these to the client."""
+        if "starting_items" in self.slot_data:
+            return list(self.slot_data["starting_items"])
+        if self.patch:   # seeds generated before slot_data carried them
+            return list(self.patch.get("precollected_item_names", []))
+        return ["Missiles", "Slide"]
+
+    def tracker_state(self):
+        """What the tracker tabs show, or None when not connected."""
+        if not self.slot:
+            return None
+        from tracker import TrackerState
+        from worlds.metroid_dread.Items import ITEM_TABLE
+
+        item_names = {data.code: name for name, data in ITEM_TABLE.items() if data.code is not None}
+        received = [item_names[item.item] for item in self.items_received if item.item in item_names]
+        return TrackerState(self.slot_data, self.starting_items(), received, self.checked_locations,
+                            self.checked_locations | self.missing_locations, self.logic)
+
+    def update_trackers(self) -> None:
+        if self.ui:
+            self.ui.update_trackers()
 
     def on_deathlink(self, data: Dict[str, Any]) -> None:
         super().on_deathlink(data)
@@ -736,8 +775,10 @@ class MetroidDreadContext(CommonContext):
 
         from kivy.metrics import dp
         from kivymd.uix.button import MDButton, MDButtonText
+        from kivy.clock import Clock
         from options_tab import OptionsTab
         from patch_tab import PatchTab
+        from tracker_tabs import ItemsTab, LocationsTab, StationsTab
 
         class MetroidDreadManager(GameManager):
             logging_pairs = [("Client", "Archipelago")]
@@ -752,9 +793,28 @@ class MetroidDreadContext(CommonContext):
                 open_button.bind(on_press=lambda _: self.ctx.open_patch_dialog())
                 self.connect_layout.add_widget(open_button)
 
+                self.tracker_tabs = [tab for tab in (self._add_tab("Items", ItemsTab, self.ctx),
+                                                     self._add_tab("Locations", LocationsTab, self.ctx),
+                                                     self._add_tab("Stations", StationsTab, self.ctx)) if tab]
                 self.options_tab = self._add_tab("Options", OptionsTab)
                 self.patch_tab = self._add_tab("Patch", PatchTab, self.ctx)
+                # Several updates can arrive together; redraw the trackers once per frame at most.
+                self._tracker_trigger = Clock.create_trigger(lambda _: self._refresh_trackers())
+                self._tracker_trigger()
                 return container
+
+            def update_trackers(self):
+                trigger = getattr(self, "_tracker_trigger", None)   # None until the window is built
+                if trigger:
+                    trigger()
+
+            def _refresh_trackers(self):
+                try:
+                    state = self.ctx.tracker_state()
+                    for tab in self.tracker_tabs:
+                        tab.refresh(state)
+                except Exception:
+                    logger.exception("Could not update the trackers")
 
             def _add_tab(self, title, tab_class, *args):
                 # An error while building the window would otherwise stop the app without a word.

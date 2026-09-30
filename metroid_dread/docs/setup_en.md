@@ -87,6 +87,9 @@ again, and any items you missed are delivered.
 
 ## Things to know
 
+- The client tracks your game: the **Items** tab shows your upgrades, expansions and Metroid DNA, the **Locations**
+  tab lists what you can reach now in each area, and the **Stations** tab has the Navigation Station hints, each
+  hidden until you choose to see it.
 - Your progress is saved on the Archipelago server. For a fresh start, use a new seed.
 - Reloading a checkpoint can bring back pickups you already collected, and the client gives you items again that the
   reload took away. This is expected, and the same as in Randovania.
