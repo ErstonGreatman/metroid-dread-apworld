@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import inspect
 import pathlib
-from typing import Any, Dict, Optional, Set, Tuple, Type
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Type
 
 import yaml
 from kivy.clock import Clock
@@ -15,7 +15,8 @@ from kivy.metrics import dp
 from kivy.uix.widget import Widget
 from kivymd.uix.boxlayout import MDBoxLayout
 from kivymd.uix.button import MDButton, MDButtonText
-from kivymd.uix.label import MDLabel
+from kivy.uix.behaviors import ButtonBehavior
+from kivymd.uix.label import MDIcon, MDLabel
 from kivy.uix.scrollview import ScrollView
 from kivymd.uix.selectioncontrol import MDCheckbox, MDSwitch
 
@@ -55,6 +56,23 @@ def _button(text: str, on_press, width: float = dp(140)) -> MDButton:
 
 def _label(text: str = "", **kwargs) -> MDLabel:
     return MDLabel(text=text, adaptive_height=True, **kwargs)
+
+
+class _AreaHeader(ButtonBehavior, MDBoxLayout):
+    """A pickup-list area heading that opens or closes the area when clicked."""
+
+    def __init__(self, area: str, on_toggle: Callable[[str], None]) -> None:
+        super().__init__(orientation="horizontal", spacing=dp(8), size_hint_y=None, height=dp(36))
+        self.chevron = MDIcon(icon="chevron-right", size_hint_x=None, width=dp(24), pos_hint={"center_y": 0.5})
+        self.add_widget(self.chevron)
+        self.add_widget(_label(f"[b]{area}[/b]", markup=True, pos_hint={"center_y": 0.5}))
+        self.details = _label(" ", theme_text_color="Secondary", halign="right", size_hint_x=None,
+                              width=dp(320), pos_hint={"center_y": 0.5})
+        self.add_widget(self.details)
+        self.bind(on_release=lambda *_: on_toggle(area))
+
+    def set_open(self, is_open: bool) -> None:
+        self.chevron.icon = "chevron-down" if is_open else "chevron-right"
 
 
 class OptionsTab(MDBoxLayout):
@@ -116,7 +134,9 @@ class OptionsTab(MDBoxLayout):
     def _add_pickups(self, form: MDBoxLayout, excluded: Set[str]) -> None:
         """
         Every pickup by area, each Shuffled or Shuffled (no progression) like in
-        Randovania. The latter is Archipelago's exclude_locations.
+        Randovania. The latter is Archipelago's exclude_locations. Areas are
+        collapsible and start collapsed; a pickup's row is only built when its
+        area is first shown.
         """
         from worlds.metroid_dread.Locations import DREAD_LOCATION_BASE, LOCATION_TABLE
         from worlds.metroid_dread.Logic import load_logic
@@ -124,13 +144,15 @@ class OptionsTab(MDBoxLayout):
         trick_indices = {pickup["index"] for pickup in load_logic()["trick_only_pickups"]}
         self.trick_only = {name for name, ap_id in LOCATION_TABLE.items()
                            if ap_id - DREAD_LOCATION_BASE in trick_indices}
-        self.no_progression: Dict[str, MDCheckbox] = {}
+        # The pickups set to Shuffled (no progression): what saving reads, whether or not
+        # their rows have been built.
+        self.no_progression_names: Set[str] = (set(excluded) & set(LOCATION_TABLE)) | self.trick_only
 
         form.add_widget(_label("[b]Pickups[/b]", markup=True, padding=(0, dp(12), 0, 0)))
         form.add_widget(_label(
             "Shuffled (no progression): the pickup never holds a progression or useful item, for any "
             "player, only filler. Use it to keep a skip safe. Pickups that need tricks are always "
-            "shuffled with no progression.", theme_text_color="Secondary"))
+            "shuffled with no progression. Click an area to open it.", theme_text_color="Secondary"))
         # Search: typing shows only the pickups whose name contains the text.
         search_row = MDBoxLayout(orientation="horizontal", spacing=dp(12), size_hint_y=None, height=dp(36))
         search_row.add_widget(_label("Search pickups", size_hint_x=None, width=dp(160), pos_hint={"center_y": 0.5}))
@@ -139,50 +161,97 @@ class OptionsTab(MDBoxLayout):
         form.add_widget(search_row)
         self.pickup_list = MDBoxLayout(orientation="vertical", adaptive_height=True)
         form.add_widget(self.pickup_list)
-        # Keystrokes arriving together redraw the list once.
-        filter_trigger = Clock.create_trigger(lambda _: self._show_pickups())
-        self.pickup_search.bind(text=lambda *_: filter_trigger())
 
-        # Every row is built once and kept, so its choice survives filtering.
         # By area in the table's order, then alphabetically, like Randovania.
         area_order = {area: i for i, area in enumerate(dict.fromkeys(n.split(" - ", 1)[0] for n in LOCATION_TABLE))}
-        self.pickup_rows: Dict[str, list[tuple[str, MDBoxLayout]]] = {}   # area -> [(name, row)]
-        self.area_headers: Dict[str, MDLabel] = {}
+        self.pickups_by_area: Dict[str, List[Tuple[str, str]]] = {}   # area -> [(name, room)]
         for name in sorted(LOCATION_TABLE, key=lambda n: (area_order[n.split(" - ", 1)[0]], n)):
             area, room = name.split(" - ", 1)
-            if area not in self.area_headers:
-                self.area_headers[area] = _label(f"[b]{area}[/b]", markup=True, padding=(0, dp(8), 0, 0))
-                self.pickup_rows[area] = []
-            locked = name in self.trick_only
-            row = MDBoxLayout(orientation="horizontal", size_hint_y=None, height=dp(32))
-            row.add_widget(_label(f"{room}   (needs tricks)" if locked else room,
-                                  padding=(dp(16), 0, 0, 0), pos_hint={"center_y": 0.5}))
-            choices = []
-            for text, width in (("Shuffled", dp(90)), ("Shuffled (no progression)", dp(200))):
-                box = MDCheckbox(group=f"pickup {name}", size_hint=(None, None), size=(dp(32), dp(32)),
-                                 pos_hint={"center_y": 0.5}, disabled=locked)
-                row.add_widget(box)
-                row.add_widget(_label(text, size_hint_x=None, width=width, pos_hint={"center_y": 0.5}))
-                choices.append(box)
-            shuffled, no_progression = choices
-            # Set after construction, like MDSwitch: the handlers need the built widget.
-            (no_progression if locked or name in excluded else shuffled).active = True
-            self.pickup_rows[area].append((name, row))
-            self.no_progression[name] = no_progression
+            self.pickups_by_area.setdefault(area, []).append((name, room))
+        self.area_headers = {area: _AreaHeader(area, self._toggle_area) for area in self.pickups_by_area}
+        self.expanded: Set[str] = set()        # areas the player opened (all start collapsed)
+        self.closed_in_search: Set[str] = set()   # matching areas the player closed during a search
+        self.pickup_rows: Dict[str, MDBoxLayout] = {}   # built on first show
         self.no_matches = _label("No pickups match your search.", theme_text_color="Secondary",
                                  padding=(0, dp(8), 0, 0))
+
+        # Keystrokes arriving together redraw the list once.
+        filter_trigger = Clock.create_trigger(lambda _: self._show_pickups())
+
+        def search_changed(*_):
+            self.closed_in_search.clear()
+            filter_trigger()
+
+        self.pickup_search.bind(text=search_changed)
         self._show_pickups()
 
+    def _pickup_row(self, name: str, room: str) -> MDBoxLayout:
+        """The pickup's row, built the first time it is shown."""
+        if name in self.pickup_rows:
+            return self.pickup_rows[name]
+        locked = name in self.trick_only
+        row = MDBoxLayout(orientation="horizontal", size_hint_y=None, height=dp(32))
+        row.add_widget(_label(f"{room}   (needs tricks)" if locked else room,
+                              padding=(dp(40), 0, 0, 0), pos_hint={"center_y": 0.5}))
+        choices = []
+        for text, width in (("Shuffled", dp(90)), ("Shuffled (no progression)", dp(200))):
+            box = MDCheckbox(group=f"pickup {name}", size_hint=(None, None), size=(dp(32), dp(32)),
+                             pos_hint={"center_y": 0.5}, disabled=locked)
+            row.add_widget(box)
+            row.add_widget(_label(text, size_hint_x=None, width=width, pos_hint={"center_y": 0.5}))
+            choices.append(box)
+        shuffled, no_progression = choices
+        # Set after construction, like MDSwitch: the handlers need the built widget.
+        (no_progression if name in self.no_progression_names else shuffled).active = True
+
+        def chosen(_box, active):
+            if locked:
+                return
+            (self.no_progression_names.add if active else self.no_progression_names.discard)(name)
+            self._update_header(name.split(" - ", 1)[0])
+
+        no_progression.bind(active=chosen)
+        self.pickup_rows[name] = row
+        return row
+
+    def _toggle_area(self, area: str) -> None:
+        if self.pickup_search.text.strip():
+            self.closed_in_search.symmetric_difference_update({area})
+        else:
+            self.expanded.symmetric_difference_update({area})
+        self._show_pickups()
+
+    def _update_header(self, area: str, matches: Optional[int] = None) -> None:
+        pickups = self.pickups_by_area[area]
+        no_progression = sum(1 for name, _ in pickups if name in self.no_progression_names)
+        details = [f"{matches} of {len(pickups)} match" if matches is not None else f"{len(pickups)} pickups"]
+        if no_progression:
+            details.append(f"{no_progression} no progression")
+        self.area_headers[area].details.text = "   ".join(details)
+
     def _show_pickups(self) -> None:
-        """Fill the pickup list with the pickups matching the search (all when it's empty)."""
+        """
+        Fill the pickup list: every area's header, and the pickups of the open
+        ones. While searching, only areas with matches are listed, open, showing
+        just their matching pickups.
+        """
         query = self.pickup_search.text.strip().lower()
         self.pickup_list.clear_widgets()
-        for area, rows in self.pickup_rows.items():
-            matches = [row for name, row in rows if query in name.lower()]
-            if matches:
-                self.pickup_list.add_widget(self.area_headers[area])
-                for row in matches:
-                    self.pickup_list.add_widget(row)
+        for area, pickups in self.pickups_by_area.items():
+            if query:
+                shown = [(name, room) for name, room in pickups if query in name.lower()]
+                if not shown:
+                    continue
+                is_open = area not in self.closed_in_search
+            else:
+                shown, is_open = pickups, area in self.expanded
+            header = self.area_headers[area]
+            header.set_open(is_open)
+            self._update_header(area, len(shown) if query else None)
+            self.pickup_list.add_widget(header)
+            if is_open:
+                for name, room in shown:
+                    self.pickup_list.add_widget(self._pickup_row(name, room))
         if not self.pickup_list.children:
             self.pickup_list.add_widget(self.no_matches)
 
@@ -203,8 +272,7 @@ class OptionsTab(MDBoxLayout):
             except Exception:
                 return f"{label} must be a whole number from {option.range_start} to {option.range_end}.", values
         # The trick-only pickups are excluded by the world itself.
-        excluded = sorted(name for name, box in self.no_progression.items()
-                          if box.active and name not in self.trick_only)
+        excluded = sorted(self.no_progression_names - self.trick_only)
         if excluded:
             values["exclude_locations"] = excluded
         return None, values
