@@ -15,8 +15,12 @@ Items from Metroid Dread are shuffled into a multiworld pool and delivered in re
 | [Ryujinx](https://ryujinx.app) | Runs the patched game (a modded Switch may work, but is untested) |
 | The Metroid Dread Client | From the [Releases](../../releases/latest) page, for Windows, macOS or Linux. No Python or Archipelago install needed |
 
-Extract the client's zip anywhere and run `MetroidDreadClient`. On macOS, if the app is blocked, open
-**System Settings → Privacy & Security** and click **Open Anyway**.
+Download the zip for your system: `MetroidDreadClient-Windows.zip`, `MetroidDreadClient-macOS.zip` (Apple Silicon
+Macs) or `MetroidDreadClient-Linux.zip`. Extract it anywhere and run `MetroidDreadClient` (on macOS,
+`MetroidDreadClient.app`). The app isn't signed, so your system may warn you the first time:
+
+- **Windows:** if SmartScreen stops it, click **More info → Run anyway**.
+- **macOS:** if the app is blocked, open **System Settings → Privacy & Security** and click **Open Anyway**.
 
 ### 1. Make your player file
 
@@ -133,7 +137,12 @@ python tools/build_app.py --archipelago /path/to/Archipelago   # -> dist/Metroid
 python app/dread_app.py                                         # or run the app from source
 ```
 The build needs this project's requirements and Archipelago's in the same Python, and bundles
-Archipelago's client modules from that checkout. PyInstaller builds for the OS it runs on.
+Archipelago's client modules from that checkout. PyInstaller builds for the OS it runs on;
+`MetroidDreadClient --self-test` checks a build without opening a window.
+
+Releases are built by `.github/workflows/release.yml`: pushing a `v*.*.*` tag builds the app on Windows,
+macOS and Linux, self-tests each build, and publishes them with the `.apworld`. Run the workflow by hand from
+the **Actions** tab to try the builds without releasing.
 
 **Package the .apworld**
 ```bash

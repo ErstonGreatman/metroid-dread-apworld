@@ -2,6 +2,7 @@
 # which sets DREAD_AP_PATH to the Archipelago source checkout whose modules get bundled.
 import os
 import pathlib
+import sys
 
 from PyInstaller.utils.hooks import collect_all
 
@@ -47,3 +48,7 @@ exe = EXE(
     console=False,
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="MetroidDreadClient")
+
+if sys.platform == "darwin":
+    # macOS users expect a double-clickable .app rather than a folder with an executable.
+    app = BUNDLE(coll, name="MetroidDreadClient.app", info_plist={"NSHighResolutionCapable": True})

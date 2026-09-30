@@ -4,9 +4,14 @@ on:
   push:
     tags:
       - 'v*.*.*'
+  workflow_dispatch:   # build everything without releasing, to try the builds
 
 permissions:
   contents: write
+
+env:
+  ARCHIPELAGO_VERSION: '0.6.7'   # the Archipelago whose client modules the app bundles
+  PYTHON_VERSION: '3.13'
 
 jobs:
   apworld:
@@ -16,14 +21,106 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.13'
+          python-version: ${{ env.PYTHON_VERSION }}
 
       # The world is identical on every platform, so one build serves all.
       - name: Build .apworld
         run: python tools/build_apworld.py dist/metroid_dread.apworld
 
-      - name: Upload release assets
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: metroid_dread.apworld
+          path: dist/metroid_dread.apworld
+
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: Windows
+          - os: macos-latest      # Apple Silicon
+            name: macOS
+          - os: ubuntu-22.04      # an older glibc, so the build runs on more distributions
+            name: Linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Get Archipelago
+        shell: bash
+        run: >-
+          git clone --depth 1 --branch "$ARCHIPELAGO_VERSION"
+          https://github.com/ArchipelagoMW/Archipelago.git "$RUNNER_TEMP/Archipelago"
+
+      - name: Install dependencies
+        shell: bash
+        run: python -m pip install -r "$RUNNER_TEMP/Archipelago/requirements.txt" -r requirements.txt pyinstaller
+
+      - name: Build the app
+        shell: bash
+        run: python tools/build_app.py --archipelago "$RUNNER_TEMP/Archipelago"
+
+      # --self-test loads everything the app needs except the window and fails the build if anything is missing.
+      - name: Self-test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\MetroidDreadClient\MetroidDreadClient.exe -ArgumentList '--self-test' -Wait -PassThru
+          Get-Content dist\MetroidDreadClient\self-test.txt
+          exit $p.ExitCode
+
+      - name: Self-test (macOS)
+        if: runner.os == 'macOS'
+        run: dist/MetroidDreadClient.app/Contents/MacOS/MetroidDreadClient --self-test
+
+      - name: Self-test (Linux)
+        if: runner.os == 'Linux'
+        run: dist/MetroidDreadClient/MetroidDreadClient --self-test
+
+      # Remove what the self-test wrote next to the app, then zip it.
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse -Force dist\MetroidDreadClient\self-test.txt, dist\MetroidDreadClient\worlds -ErrorAction SilentlyContinue
+          Compress-Archive -Path dist\MetroidDreadClient -DestinationPath dist\MetroidDreadClient-Windows.zip
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: cd dist && ditto -c -k --keepParent MetroidDreadClient.app MetroidDreadClient-macOS.zip
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          rm -rf dist/MetroidDreadClient/self-test.txt dist/MetroidDreadClient/worlds
+          cd dist && zip -r -y MetroidDreadClient-Linux.zip MetroidDreadClient
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MetroidDreadClient-${{ matrix.name }}
+          path: dist/MetroidDreadClient-${{ matrix.name }}.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [apworld, app]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: dist/metroid_dread.apworld
+          fail_on_unmatched_files: true
+          files: |
+            assets/metroid_dread.apworld
+            assets/MetroidDreadClient-Windows.zip
+            assets/MetroidDreadClient-macOS.zip
+            assets/MetroidDreadClient-Linux.zip
