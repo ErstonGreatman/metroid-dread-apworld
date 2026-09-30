@@ -1,5 +1,5 @@
 """
-Shared helpers for the command-line tools and the launcher.
+Shared helpers for the command-line tools and the app.
 
   resolve_ap_path()  — locate an Archipelago installation
   install_world()    — make metroid_dread importable from that installation
@@ -64,7 +64,7 @@ def use_archipelago(ap_path: pathlib.Path) -> None:
     """
     Make Archipelago importable. Also skip its interactive requirements check
     (ModuleUpdate), which covers every bundled game and prompts on stdin — it
-    hangs or crashes when run from the launcher. Set
+    hangs or crashes when run from the app. Set
     SKIP_REQUIREMENTS_UPDATE=0 to re-enable it.
     """
     os.environ.setdefault("SKIP_REQUIREMENTS_UPDATE", "1")

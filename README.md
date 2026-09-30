@@ -1,197 +1,73 @@
 # Metroid Dread — Archipelago World
 
 An [Archipelago](https://archipelago.gg) multiworld implementation for **Metroid Dread** (Nintendo Switch).  
-Items from Metroid Dread are shuffled into a multiworld pool and delivered in real time while you play via Ryujinx or a modded Switch.
+Items from Metroid Dread are shuffled into a multiworld pool and delivered in real time while you play in Ryujinx.
 
 ---
 
-## Requirements
+## Playing Metroid Dread in a multiworld
 
-| Requirement | Notes |
+### What you need
+
+| | |
 |---|---|
-| [Archipelago](https://github.com/ArchipelagoMW/Archipelago) 0.6.7+ | Source clone or installed release — required for seed generation |
-| Python 3.10+ | Required by Archipelago; 3.11 or newer recommended |
-| [open-dread-rando](https://github.com/randovania/open-dread-rando) 2.20.1 | The patcher — `pip install open-dread-rando==2.20.1` |
-| Metroid Dread romfs dump | Extracted from a legal copy of the game |
-| Ryujinx (or modded Switch) | Emulator for running the patched game |
+| Metroid Dread | A legal copy, with its RomFS extracted: in Ryujinx, right-click the game → **Extract Data → RomFS** |
+| [Ryujinx](https://ryujinx.app) | Runs the patched game (a modded Switch may work, but is untested) |
+| The Metroid Dread Client | From the [Releases](../../releases/latest) page, for Windows, macOS or Linux. No Python or Archipelago install needed |
 
-> **Note:** Even when using the pre-built launcher, Python and Archipelago must be installed — they are needed to generate seeds and patch the game.
+Extract the client's zip anywhere and run `MetroidDreadClient`. On macOS, if the app is blocked, open
+**System Settings → Privacy & Security** and click **Open Anyway**.
 
----
+### 1. Make your player file
 
-## Quick Start — Pre-built Launcher
+On the client's **Options** tab, enter your player name, choose your options, and click **Save YAML**.
+Send the file to whoever is hosting the multiworld.
 
-The easiest way to get started is to download the pre-built launcher from the [Releases](../../releases/latest) page.
+### 2. Get your patch file
 
-### 1. Download and extract
+When the host has generated the multiworld, you need your `.apdr` patch file:
 
-Go to **Releases → latest** and download the zip for your platform:
+- If the game is hosted on the Archipelago website, download it from the room page. It also carries the server
+  address, so the client can connect by itself.
+- Otherwise, the host sends it to you. It's in the output zip, named `AP_<seed>_P<slot>_<your name>.apdr`.
 
-| Platform | File |
+### 3. Patch the game
+
+In the client, click **Open .apdr** and choose your patch file. On the **Patch** tab, choose your game files
+(the RomFS folder) and your emulator's mods folder once, then click **Patch game**. It takes a few seconds.
+
+The mod is written into the mods folder as `DreadRandovania`, including the network mod the client uses to talk
+to the game. Each patch replaces the previous one; disable any other Metroid Dread randomizer mods.
+
+| Emulator | Metroid Dread mods folder |
 |---|---|
-| Windows | `MetroidDread-Windows.zip` |
-| macOS | `MetroidDread-macOS.zip` |
-| Linux | `MetroidDread-Linux.zip` |
-
-Extract the zip to any folder you like.
-
-### 2. Launch
-
-**Windows** — double-click `MetroidDread.exe`
-
-**macOS** — open a terminal in the extracted folder and run:
-```bash
-./MetroidDread
-```
-> If macOS blocks the app, go to **System Settings → Privacy & Security** and click **Open Anyway**.
-
-**Linux** — open a terminal in the extracted folder and run:
-```bash
-chmod +x MetroidDread
-./MetroidDread
-```
-
-### 3. Complete setup
-
-Continue with the **[Setup](#setup)** section below to point the launcher at your Archipelago installation and romfs dump.
-
----
-
-## Setup
-
-These steps apply regardless of whether you use the pre-built launcher or run from source.
-
-### 1. Point to Archipelago
-
-The launcher needs to know where your Archipelago installation lives.  
-Set this once as an environment variable, or enter it in the launcher each session.
-
-**Windows (PowerShell)**
-```powershell
-$env:AP_PATH = "C:\path\to\Archipelago"
-```
-
-**Windows (persistent, via System Properties → Environment Variables)**  
-Add `AP_PATH` = `C:\path\to\Archipelago`
-
-**macOS / Linux**
-```bash
-export AP_PATH="/path/to/Archipelago"
-```
-
-Alternatively, set the path in **Game Settings → Archipelago Folder** in the launcher.
-
-> **Don't have Archipelago yet?**  
-> Clone it: `git clone https://github.com/ArchipelagoMW/Archipelago`  
-> Then follow its own setup instructions (`pip install -r requirements.txt`).
-
----
-
-### 2. Extract your romfs
-
-You need the extracted `romfs` folder from a legal copy of Metroid Dread.  
-In Ryujinx: right-click the game → **Extract Data → RomFS**.  
-The result should be a folder containing subfolders like `actors/`, `gui/`, `maps/`, etc.
-
-Set this path in **Game Settings → romfs Path** in the launcher.
-
----
-
-### 3. Where the mod goes
-
-**Patch Game** writes the mod into your emulator's mods folder for Metroid Dread, as
-`DreadRandovania/`. It includes the exlaunch network mod the client talks to, which
-open-dread-rando installs automatically, so there's nothing to copy by hand:
-
-```
-<mods folder>\DreadRandovania\
-├── exefs\     <- exlaunch network mod + code patches
-└── romfs\     <- the patched game files
-```
-
-| Emulator | Mods folder |
-|---|---|
-| Ryujinx | `%APPDATA%\Ryujinx\mods\contents\010093801237c000` (portable installs: `<ryujinx>\portable\mods\contents\010093801237c000`) |
+| Ryujinx (Windows) | `%APPDATA%\Ryujinx\mods\contents\010093801237c000` |
+| Ryujinx (macOS) | `~/Library/Application Support/Ryujinx/mods/contents/010093801237c000` |
+| Ryujinx (Linux) | `~/.config/Ryujinx/mods/contents/010093801237c000` |
+| Ryujinx, portable install | `<ryujinx>/portable/mods/contents/010093801237c000` |
 | Eden | `%APPDATA%\eden\load\010093801237C000` |
 
-Each patch replaces the previous `DreadRandovania` mod. Disable any other Dread randomizer
-mods (for example an older Randovania export) so only one is active.
+The client fills in the standard Ryujinx folder for your system; use **Browse** for the others.
+
+### 4. Play
+
+Start Metroid Dread in Ryujinx with the mod enabled. If your patch file came from a room page, the client is
+already connected; otherwise enter the server address at the top and click **Connect**. The client finds the
+game by itself. Keep it open while you play.
 
 ---
 
-## Using the Launcher
+## Hosting a multiworld with Metroid Dread
 
-```
-[launcher] → Game Settings tab → fill in Player Name, options, and paths
-           → Save YAML
-           → Generate Seed
-           → Patch Game…
-           → Enable mod in Ryujinx → launch game
-           → Start Client → connect to server
-```
+The host never needs Metroid Dread's files, only [Archipelago](https://github.com/ArchipelagoMW/Archipelago/releases/latest)
+0.6.7 or newer with the Metroid Dread world installed.
 
-### Game Settings tab
-
-| Field | Description |
-|---|---|
-| Player Name | Your in-game name for the multiworld |
-| Starting Missiles | Missiles Samus starts with, 1–30 (default 15, as in Randovania) |
-| Energy Per Tank | Energy gained per Energy Tank |
-| Required DNA Count | Metroid DNA needed to reach the final boss (0 = no DNA goal) |
-| Shuffle Pulse Radar | Shuffle into the pool; otherwise start with it |
-| Shuffle Phantom Cloak | Shuffle into the pool; otherwise start with it |
-| Shuffle Screw Attack | Shuffle into the pool |
-| Death Link | Deaths are shared with all Death Link players |
-| romfs Path | Path to your extracted Metroid Dread romfs folder |
-| Archipelago Folder | Path to your Archipelago installation |
-| Mods Output Folder | Your emulator's mods folder for Metroid Dread (see [Where the mod goes](#3-where-the-mod-goes)) |
-
-### Button bar
-
-| Button | Action |
-|---|---|
-| Save YAML | Save current settings as an Archipelago player YAML |
-| Generate Seed | Save YAML and run generation — output lands in `output/` |
-| Patch Game… | Select an `.apdr` file and write the romfs mod to your mods folder |
-| Start Client | Connect to an Archipelago server |
-| Package .apworld | Build `metroid_dread.apworld` for hosts who need to add Dread support |
-
----
-
-## Multiplayer
-
-### If you are hosting
-
-1. Collect all players' YAML files into one folder.
-2. Generate the seed:
-   ```bash
-   python reference/archipelago/Generate.py --player_files_path players/ --outputpath output/
-   ```
-3. Start the server:
-   ```bash
-   python reference/archipelago/MultiServer.py output/AP_<seed>.archipelago
-   ```
-4. Share the `.apdr` file (in the output zip) with the Metroid Dread player. If you host on the
-   Archipelago website instead, players download it from the room page.
-
-### If someone else is hosting
-
-1. Share your YAML (exported from the launcher) with the host.
-2. The host runs generation and sends you back an `.apdr` file (or you download it from the
-   room page, if the game is hosted on the Archipelago website).
-3. Use **Patch Game** in the launcher to apply it.
-
-### Adding Metroid Dread support to a host's Archipelago
-
-If the host's Archipelago install doesn't already have the Metroid Dread world:
-
-1. Click **Package .apworld** in the launcher (or run `python tools/build_apworld.py`).  
-   This creates `metroid_dread.apworld`.
-2. The host double-clicks the file (or drops it into their Archipelago `custom_worlds/` folder) and restarts Archipelago.
-
-> Keep the file name exactly `metroid_dread.apworld` — Archipelago loads the world by its file name.
-
-Alternatively, download `metroid_dread.apworld` directly from the [Releases](../../releases/latest) page.
+1. Download `metroid_dread.apworld` from the [Releases](../../releases/latest) page and double-click it (or put it in
+   Archipelago's `custom_worlds` folder), then restart Archipelago. Keep the file name exactly `metroid_dread.apworld`.
+2. Put everyone's YAML files in Archipelago's `Players` folder and click **Generate** in the Archipelago Launcher.
+3. Host the game: click **Host** in the Archipelago Launcher, or upload the output zip on the Archipelago website's
+   **Host Game** page. On the website, Metroid Dread players download their patch file from the room page.
+4. If you host it yourself, send each Metroid Dread player their `.apdr` file from the output zip.
 
 ---
 
@@ -213,7 +89,7 @@ pip install -r /path/to/Archipelago/requirements.txt   # needed by generate.py a
 
 ### Player YAML format
 
-Player files use Archipelago's standard layout (the launcher writes this for you):
+Player files use Archipelago's standard layout (the client's Options tab writes this for you):
 
 ```yaml
 name: Player1
@@ -221,12 +97,6 @@ game: Metroid Dread
 Metroid Dread:
   starting_missiles: 10
   required_dna_count: 0
-```
-
-### Launch the launcher
-
-```bash
-python launcher.py
 ```
 
 ### CLI tools
@@ -279,8 +149,6 @@ python tools/test_generate.py 12345   # fixed seed
 
 ```
 metroid-dread-apworld/
-├── launcher.py          # GUI launcher
-├── launcher.spec        # PyInstaller build spec
 ├── requirements.txt     # Runtime dependencies
 ├── app/                 # The standalone Metroid Dread Client
 │   ├── dread_app.py         # Entry point
@@ -348,6 +216,6 @@ checks but only ever hold filler, so nothing important is ever behind a trick.
 
 This project was built with [Claude Code](https://claude.ai/code) — partially as an experiment to see what was possible, and partially because Metroid Dread didn't have an Archipelago world and we wanted to play it with friends.
 
-It started from a design document that laid out the item pool, location list, logic rules and client architecture before any code was written. Everything from the world logic to the launcher to the GitHub Actions release pipeline was developed from there.
+It started from a design document that laid out the item pool, location list, logic rules and client architecture before any code was written. Everything from the world logic to the client app to the GitHub Actions release pipeline was developed from there.
 
 If something is broken or incomplete, pull requests are very welcome.

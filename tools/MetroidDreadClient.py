@@ -578,7 +578,7 @@ class MetroidDreadContext(CommonContext):
         self.patch = patch
         self.auth = self.username = patch["player_name"]
         logger.info("Opened patch for %s (seed %s).", patch["player_name"], patch["seed"])
-        if self.ui:
+        if self.ui and self.ui.patch_tab:
             self.ui.patch_tab.refresh()
         return read_patch_manifest(path).get("server") or None
 
@@ -736,6 +736,7 @@ class MetroidDreadContext(CommonContext):
 
         from kivy.metrics import dp
         from kivymd.uix.button import MDButton, MDButtonText
+        from options_tab import OptionsTab
         from patch_tab import PatchTab
 
         class MetroidDreadManager(GameManager):
@@ -751,9 +752,19 @@ class MetroidDreadContext(CommonContext):
                 open_button.bind(on_press=lambda _: self.ctx.open_patch_dialog())
                 self.connect_layout.add_widget(open_button)
 
-                self.patch_tab = PatchTab(self.ctx)
-                self.add_client_tab("Patch", self.patch_tab)
+                self.options_tab = self._add_tab("Options", OptionsTab)
+                self.patch_tab = self._add_tab("Patch", PatchTab, self.ctx)
                 return container
+
+            def _add_tab(self, title, tab_class, *args):
+                # An error while building the window would otherwise stop the app without a word.
+                try:
+                    tab = tab_class(*args)
+                except Exception:
+                    logger.exception("Could not create the %s tab", title)
+                    return None
+                self.add_client_tab(title, tab)
+                return tab
 
         self.ui = MetroidDreadManager(self)
         self.ui_task = asyncio.create_task(self.ui.async_run(), name="UI")
