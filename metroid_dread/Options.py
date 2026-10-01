@@ -372,6 +372,54 @@ class ShuffledEnergyParts(Range):
     default = 16
 
 
+class HanubiaShortcutNoGrapple(DefaultOnToggle):
+    """
+    Hanubia - Ferenia Shortcut, the room next to the elevator to Ferenia in Hanubia, has two Grapple Blocks
+    that prevent access to Hanubia from this elevator. This removes them, as in Randovania.
+    """
+    display_name = "Remove Grapple Blocks in Hanubia - Ferenia Shortcut"
+
+
+class HanubiaEasierPathToItorash(DefaultOnToggle):
+    """Removes the Grapple Blocks and Wave Beam door locks on the top of Hanubia, as in Randovania."""
+    display_name = "Remove Grapple and Wave locks in path to Itorash"
+
+
+class AlternateRavenBeakDamage(Toggle):
+    """
+    Normally, Raven Beak has a strong resistance to only Wave Beam and Ice Missiles. This setting decides how
+    this inconsistency in damage resistance is addressed. When off, the damage of all weapons is reduced by the
+    same factor as Wave Beam and Ice Missiles. When on, the damage of Wave Beam and Ice Missiles is increased to
+    match that of Plasma Beam and Super Missiles, respectively.
+    """
+    display_name = "Use alternate Raven Beak damage resistance"
+
+
+class XStartsReleased(Toggle):
+    """
+    The X variant of enemies are stronger, making the game harder. This allows access to Golzuna and
+    Experiment Z-57 without having to visit Elun.
+    """
+    display_name = "Start game with the X already released"
+
+
+class NerfPowerBombs(DefaultOnToggle):
+    """
+    The Power Bomb is one of the most powerful abilities in the game, as it can defeat most enemies and some
+    bosses in one hit, as well as open Charge Beam doors, and destroy Enkies. This setting removes the ability
+    to destroy Enkies and open Charge Beam doors, making Ice Missiles and Charge Beam much more valuable.
+    """
+    display_name = "Power Bomb Limitations"
+
+
+class SkipItemPopups(Toggle):
+    """
+    The popup dialogs shown when collecting pickups are skipped. Instead, a message is shown near the top of
+    the screen for several seconds after collecting an item, as when receiving items from other players.
+    """
+    display_name = "Skip Item Acquisition Popups"
+
+
 class _DisableLights(Toggle):
     """Base for the Lights options."""
 
@@ -470,6 +518,12 @@ class MetroidDreadOptions(PerGameCommonOptions, TrickOptions, PickupOptions, Lig
     shuffle_screw_attack: ShuffleScrewAttack
     minimum_random_starting_pickups: MinimumRandomStartingPickups
     pickup_model_style: PickupModelStyle
+    hanubia_shortcut_no_grapple: HanubiaShortcutNoGrapple
+    hanubia_easier_path_to_itorash: HanubiaEasierPathToItorash
+    alternate_raven_beak_damage: AlternateRavenBeakDamage
+    x_starts_released: XStartsReleased
+    nerf_power_bombs: NerfPowerBombs
+    skip_item_popups: SkipItemPopups
     power_bomb_ammo: PowerBombAmmo
     power_bomb_tank_ammo: PowerBombTankAmmo
     power_bomb_tank_count: PowerBombTankCount
@@ -507,6 +561,7 @@ dread_option_groups = [
                                                                       if field.name.startswith("pickup_")]),
     OptionGroup("Energy", [ImmediateEnergyParts, EnergyPerTank, ConstantHeatDamage, HeatDamagePerSecond,
                            ConstantColdDamage, ColdDamagePerSecond, ConstantLavaDamage, LavaDamagePerSecond]),
-    OptionGroup("Other", [DeathLink]),
+    OptionGroup("Other", [HanubiaShortcutNoGrapple, HanubiaEasierPathToItorash, AlternateRavenBeakDamage,
+                          XStartsReleased, NerfPowerBombs, SkipItemPopups, DeathLink]),
     OptionGroup("Lights", [field.type for field in fields(LightsOptions)]),
 ]

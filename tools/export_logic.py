@@ -69,6 +69,14 @@ QUANTITIES = {"MissileAmmo": "@missile_ammo", "PBAmmo": "@power_bomb_ammo"}
 
 ITEM, TRICK, MISC = "ITEM", "TRICK", "MISC"   # Randovania resource type names
 HIGH_DANGER = "HighDanger"      # the misc resource "Allow highly dangerous logic" enables
+# Other misc resources an option sets (Randovania's Other page): short name -> option name.
+SETTING_MISC = {"NerfPowerBombs": "nerf_power_bombs"}
+# Events whose "not yet" conditions depend on an option (it gives the event at the start): routes needing
+# the event not to have happened are kept, flagged to close when the option is on.
+SETTING_EVENTS = {"ElunReleaseX": "x_starts_released"}
+# The events the starter preset gives at the start (Hanubia's grapple blocks removed), for the reachability check.
+EVENTS_AT_START = {"s080_shipyard:default:grapplepulloff1x2_000", "s080_shipyard:default:grapplepulloff1x2",
+                   "s080_shipyard:default:grapplepulloff1x2_001"}
 MAX_TRICK_LEVEL = 5             # Randovania's Ludicrous
 
 
@@ -97,12 +105,15 @@ def _load(randovania_dir: str, damage_strictness: float = 1.0):
     # the tricks unset keeps them as requirements ("trick X at level N"), so the
     # world can apply each player's own trick levels.
     game_enum.generator.bootstrap.trick_resources_for_configuration = lambda *args, **kwargs: []
-    # Likewise HighDanger: left unset, its routes stay as requirements the world can allow.
+    # Likewise HighDanger and the Other page's settings: left unset, their routes stay as requirements the
+    # world can allow per player. The events Randovania gives at the start for some of them (Hanubia's grapple
+    # blocks removed, X released) aren't given either: the world counts them as collected when the option is on.
     bootstrap = game_enum.generator.bootstrap
     misc_resources = bootstrap.misc_resources_for_configuration
     bootstrap.misc_resources_for_configuration = lambda *args, **kwargs: [
         (resource, amount) for resource, amount in misc_resources(*args, **kwargs)
-        if resource.short_name != HIGH_DANGER]
+        if resource.short_name != HIGH_DANGER and resource.short_name not in SETTING_MISC]
+    bootstrap.event_resources_for_configuration = lambda *args, **kwargs: []
     start_state, logic = resolver.setup_resolver(game, config, patches)
     return randovania, game, start_state, logic.graph
 
@@ -126,6 +137,7 @@ def _convert_alternative(alt, db_damage) -> dict | None:
     damage: dict[str, int] = {}
     tricks: dict[str, int] = {}
     dna = high_danger = False
+    settings: dict[str, bool] = {}   # options a route depends on: option name -> whether it must be on
     amounts = {e.first for e in alt._other_resources}
 
     def add_resource(resource, amount: int) -> bool:
@@ -149,6 +161,8 @@ def _convert_alternative(alt, db_damage) -> dict | None:
             tricks[resource.short_name] = max(tricks.get(resource.short_name, 0), amount)
         elif kind == MISC and resource.short_name == HIGH_DANGER:
             high_danger = True
+        elif kind == MISC and resource.short_name in SETTING_MISC:
+            settings[SETTING_MISC[resource.short_name]] = True
         else:                                         # events and node resources
             has.add(_event_name(resource))
         return True
@@ -163,6 +177,10 @@ def _convert_alternative(alt, db_damage) -> dict | None:
     # Routes for while an item is still missing are dropped: Archipelago's logic assumes collecting an
     # item never closes a route. (Only 4 routes, all highly dangerous: "without Storm Missile" etc.)
     negated = [mapping[index] for index in alt._negate_bitmask.get_set_bits()]
+    settings.update({SETTING_MISC[r.short_name]: False for r in negated
+                     if _resource_kind(r) == MISC and r.short_name in SETTING_MISC})
+    settings.update({SETTING_EVENTS[r.short_name]: False for r in negated
+                     if _resource_kind(r) == "EVENT" and r.short_name in SETTING_EVENTS})
     if any(_resource_kind(resource) == ITEM for resource in negated):
         return None
     # "Not yet" events are ignored (see the module docstring), but that was only checked without highly
@@ -191,6 +209,8 @@ def _convert_alternative(alt, db_damage) -> dict | None:
         out["high_danger"] = True
     if no_high_danger:
         out["no_high_danger"] = True
+    if settings:
+        out["settings"] = dict(sorted(settings.items()))
     return out
 
 
@@ -217,6 +237,8 @@ def _all_items_reachable(graph, start_state, game, trick_level: int = 0):
     gains = [(rdb.get_item(short), 1) for short in ITEMS] + [
         (rdb.get_item("MissileAmmo"), 999), (rdb.get_item("PBAmmo"), 99), (rdb.get_item("ETank"), 20)]
     gains += [(item, 1) for item in game.resource_database.item if item.long_name.startswith("Metroid DNA")]
+    gains += [(r, 1) for r in game.resource_database.misc if r.short_name in SETTING_MISC]
+    gains += [(r, 1) for r in game.resource_database.event if r.short_name in EVENTS_AT_START]
     if trick_level:
         gains += [(trick, trick_level) for trick in game.resource_database.trick]
         gains += [(r, 1)
@@ -396,7 +418,7 @@ def export(randovania_dir: str) -> dict:
         "_debug_node_regions": debug_node_regions,
         "source": {
             "randovania": getattr(randovania, "VERSION", None) or _version(),
-            "preset": "starter_preset, with trick and HighDanger requirements kept, Strict damage",
+            "preset": "starter_preset, with trick, HighDanger and Other-page requirements kept, Strict damage",
         },
         "tricks": tricks,
         "start_region": region_id[find(start_state.node.node_index)],

@@ -73,9 +73,15 @@ SECTIONS = {
     "Preset Info": [PRESET_DESCRIPTION],
 }
 CATEGORIES = [category for categories in SECTIONS.values() for category in categories]
+# Categories whose on/off options are checkboxes with the name beside them, as on Randovania's pages.
+CHECKBOX_CATEGORIES = {"Other", "Lights"}
 # Headings within a category, before the option they name, like Randovania's Energy page.
 SUBHEADINGS = {"immediate_energy_parts": "Energy Part", "energy_per_tank": "Energy Tank",
-               "constant_heat_damage": "Environmental Damage"}
+               "constant_heat_damage": "Environmental Damage",
+               # Randovania's Other page
+               "hanubia_shortcut_no_grapple": "Unlocking access", "alternate_raven_beak_damage": "Bosses",
+               "x_starts_released": "X Parasites", "nerf_power_bombs": "Miscellaneous",
+               "death_link": "Archipelago"}
 
 
 def category_options(category: str) -> List[str]:
@@ -268,9 +274,16 @@ class OptionsTab(MDBoxLayout):
                     if name in SUBHEADINGS:
                         form.add_widget(_label(f"[b]{SUBHEADINGS[name]}[/b]", markup=True,
                                                padding=(0, dp(8) if len(form.children) > 1 else 0, 0, dp(4))))
-                    form.add_widget(self._option_row(name, option, saved_values.get(name, option.default)))
-                    form.add_widget(_label(_description(option), theme_text_color="Secondary",
-                                           padding=(dp(172), 0, 0, dp(8))))
+                    value = saved_values.get(name, option.default)
+                    if category in CHECKBOX_CATEGORIES and issubclass(option, Toggle):
+                        # Randovania's style: a checkbox beside the name, the description underneath.
+                        form.add_widget(self._checkbox_row(name, option, value))
+                        form.add_widget(_label(_description(option), theme_text_color="Secondary",
+                                               padding=(dp(40), 0, 0, dp(8))))
+                    else:
+                        form.add_widget(self._option_row(name, option, value))
+                        form.add_widget(_label(_description(option), theme_text_color="Secondary",
+                                               padding=(dp(172), 0, 0, dp(8))))
             self.categories[category] = scrolling(form)
 
         body = MDBoxLayout(orientation="horizontal", spacing=dp(16))
@@ -305,11 +318,23 @@ class OptionsTab(MDBoxLayout):
         self._show_preset_info()
         self._update_modified()
 
+    def _checkbox_row(self, name: str, option: Type[Option], value: Any) -> MDBoxLayout:
+        """A Toggle option as Randovania shows them: a checkbox with the option's name beside it."""
+        box = MDCheckbox(size_hint=(None, None), size=(dp(32), dp(32)), pos_hint={"center_y": 0.5})
+        box.active = bool(option.from_any(value).value)
+        self.inputs[name] = box
+        box.bind(active=lambda *_: self._changed())
+        row = MDBoxLayout(orientation="horizontal", spacing=dp(8), size_hint_y=None, height=dp(34))
+        row.add_widget(box)
+        row.add_widget(_label(getattr(option, "display_name", name), pos_hint={"center_y": 0.5}))
+        return row
+
     def _add_lights(self, form: MDBoxLayout, saved_values: Dict[str, Any]) -> None:
         """Randovania's Lights page: a switch per region, and Enable All / Disable All."""
         names = [name for name in category_options("Lights") if name in self.options]
-        form.add_widget(_label("If a region is enabled, every light source within it will be removed. Cosmetic: "
-                               "the logic doesn't change.", theme_text_color="Secondary", padding=(0, 0, 0, dp(6))))
+        form.add_widget(_label("If a region is enabled, every light source within it will be removed.\nThis setting "
+                               "makes the game very dark, but still somewhat visible. Cosmetic: the logic doesn't "
+                               "change.", theme_text_color="Secondary", padding=(0, 0, 0, dp(6))))
         buttons = MDBoxLayout(orientation="horizontal", spacing=dp(12), size_hint_y=None, height=dp(36))
 
         def set_all(active: bool) -> None:
@@ -322,7 +347,7 @@ class OptionsTab(MDBoxLayout):
         form.add_widget(buttons)
         for name in names:
             option = self.options[name]
-            form.add_widget(self._option_row(name, option, saved_values.get(name, option.default)))
+            form.add_widget(self._checkbox_row(name, option, saved_values.get(name, option.default)))
 
     def _category_button(self, category: str) -> MDButton:
         label = MDButtonText(text=category, theme_text_color="Custom")

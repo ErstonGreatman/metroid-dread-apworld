@@ -359,18 +359,19 @@ def _build_patch_data(patch: dict, pickup_data: dict[int, dict]) -> dict[str, An
         "mod_compatibility":        "ryujinx",
         "mod_category":             "romfs",
         "enable_logging":           False,
-        "skip_item_popups":         False,
+        "skip_item_popups":         bool(slot_data.get("skip_item_popups", False)),
         # Damage per second in heated/cold rooms and lava (0: harmless), or None for
         # the game's own damage that scales up over time. The logic follows these.
         "constant_environment_damage": _constant_damage(slot_data),
+        # The Other page's options (patch files from before them: the starter preset's values, which
+        # the logic then assumed). The logic follows each, so logic and game agree.
         "game_patches": {
-            "raven_beak_damage_table_handling": "consistent_low",
-            # These must match the Randovania preset the logic was exported from
-            # (tools/export_logic.py: starter preset), or logic and game disagree.
-            "remove_grapple_blocks_hanubia_shortcut":     True,
-            "remove_grapple_block_path_to_itorash":       True,
-            "default_x_released":  False,
-            "nerf_power_bombs":    True,
+            "raven_beak_damage_table_handling": ("consistent_high" if slot_data.get("alternate_raven_beak_damage")
+                                                 else "consistent_low"),
+            "remove_grapple_blocks_hanubia_shortcut": bool(slot_data.get("hanubia_shortcut_no_grapple", True)),
+            "remove_grapple_block_path_to_itorash":   bool(slot_data.get("hanubia_easier_path_to_itorash", True)),
+            "default_x_released":  bool(slot_data.get("x_starts_released", False)),
+            "nerf_power_bombs":    bool(slot_data.get("nerf_power_bombs", True)),
             "warp_to_start":       True,   # warp home from any Save Station: the soft-lock escape hatch
         },
         "show_shields_on_minimap": True,

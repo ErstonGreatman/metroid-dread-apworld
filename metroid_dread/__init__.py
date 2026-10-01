@@ -306,6 +306,10 @@ class MetroidDreadWorld(World):
         return {
             "starting_missiles": self.options.starting_missiles.value,
             "pickup_model_style": self.options.pickup_model_style.value,
+            # The Other page: the patcher builds the game they describe.
+            **{option: bool(getattr(self.options, option)) for option in (
+                "hanubia_shortcut_no_grapple", "hanubia_easier_path_to_itorash", "alternate_raven_beak_damage",
+                "x_starts_released", "nerf_power_bombs", "skip_item_popups")},
             # Ammo amounts and counts (the client gives them, the patcher and tracker show them).
             **{option: getattr(self.options, option).value for option in (
                 "power_bomb_ammo", "power_bomb_tank_ammo", "missile_tank_ammo", "missile_plus_tank_ammo",

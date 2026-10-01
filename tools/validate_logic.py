@@ -28,6 +28,14 @@ from _common import ROOT, resolve_ap_path, use_archipelago
 from export_logic import HIGH_DANGER, ITEMS, _load
 
 BASIC = {"Missiles": 1, "Slide": 1}
+# Events Randovania gives at the start for each Other-page option (its Dread bootstrap).
+OTHER_EVENTS = {
+    "hanubia_shortcut_no_grapple": ["s080_shipyard:default:grapplepulloff1x2_000", "s080_shipyard:default:grapplepulloff1x2"],
+    "hanubia_easier_path_to_itorash": ["s080_shipyard:default:grapplepulloff1x2_001"],
+    "x_starts_released": ["ElunReleaseX"],
+}
+STARTER_OTHER = {"hanubia_shortcut_no_grapple": True, "hanubia_easier_path_to_itorash": True,
+                 "x_starts_released": False, "nerf_power_bombs": True}
 
 
 class RandovaniaSide:
@@ -39,11 +47,13 @@ class RandovaniaSide:
         self.rdb = self.graph.resource_database
         self.tricks = {trick.short_name: trick for trick in game.resource_database.trick}
         self.high_danger = next(r for r in game.resource_database.misc if r.short_name == HIGH_DANGER)
+        self.misc = {r.short_name: r for r in game.resource_database.misc}
+        self.events = {r.short_name: r for r in game.resource_database.event}
         self.ap_to_rdv = {ap: short for short, ap in ITEMS.items()}
         self.logical_missile_tanks = logical_missile_tanks
 
     def reachable(self, items: collections.Counter, starting_missiles: int, energy_per_tank: int,
-                  tricks: dict[str, int], high_danger: bool) -> set[int]:
+                  tricks: dict[str, int], high_danger: bool, other: dict[str, bool]) -> set[int]:
         graph, rdb = self.graph, self.rdb
         res = self.start_state.resources.duplicate()
         gains = [(rdb.get_item(self.ap_to_rdv[name]), count)
@@ -52,6 +62,13 @@ class RandovaniaSide:
         gains += [(self.tricks[short], level) for short, level in tricks.items() if level]
         if high_danger:                          # "Allow highly dangerous logic"
             gains.append((self.high_danger, 1))
+        # The Other page, as Randovania's bootstrap applies it: a misc resource, and events at the start.
+        if other["nerf_power_bombs"]:
+            gains.append((self.misc["NerfPowerBombs"], 1))
+        starting_events = (OTHER_EVENTS["hanubia_shortcut_no_grapple"] * other["hanubia_shortcut_no_grapple"]
+                           + OTHER_EVENTS["hanubia_easier_path_to_itorash"] * other["hanubia_easier_path_to_itorash"]
+                           + OTHER_EVENTS["x_starts_released"] * other["x_starts_released"])
+        gains += [(self.events[name], 1) for name in starting_events]
         # The same quantities the AP world uses (see metroid_dread/Logic.py).
         missiles = ((starting_missiles if items["Missiles"] else 0)
                     + 2 * min(items["Missile Tank"], self.logical_missile_tanks)
@@ -175,15 +192,20 @@ def main() -> None:
     every_trick = {t: max(ls) for t, ls in trick_levels.items()}
     medium, strict, lenient = (DamageStrictness.option_medium, DamageStrictness.option_strict,
                                DamageStrictness.option_lenient)
-    configs = [("no tricks", {}, medium, False), ("no tricks, strict", {}, strict, False),
-               ("no tricks, lenient", {}, lenient, False), ("no tricks, highly dangerous", {}, medium, True),
-               ("every trick at its highest", every_trick, medium, False),
-               ("every trick, highly dangerous, strict", every_trick, strict, True)]
+    flipped = {option: not value for option, value in STARTER_OTHER.items()}
+    configs = [("no tricks", {}, medium, False, STARTER_OTHER), ("no tricks, strict", {}, strict, False, STARTER_OTHER),
+               ("no tricks, lenient", {}, lenient, False, STARTER_OTHER),
+               ("no tricks, highly dangerous", {}, medium, True, STARTER_OTHER),
+               ("no tricks, Other options flipped", {}, medium, False, flipped),
+               ("every trick at its highest", every_trick, medium, False, STARTER_OTHER),
+               ("every trick, Other options flipped", every_trick, medium, False, flipped),
+               ("every trick, highly dangerous, strict", every_trick, strict, True, STARTER_OTHER)]
     for i in range(args.trick_sets):
         enabled = rng.uniform(0.2, 0.9)
         configs.append((f"random #{i + 1}", {t: rng.choice(ls) for t, ls in trick_levels.items()
                                               if rng.random() < enabled},
-                        rng.choice((strict, medium, lenient)), rng.random() < 0.5))
+                        rng.choice((strict, medium, lenient)), rng.random() < 0.5,
+                        {option: rng.random() < 0.5 for option in STARTER_OTHER}))
 
     too_loose: collections.Counter = collections.Counter()
     # With highly dangerous logic, Randovania can trigger events early that close routes the AP logic
@@ -191,8 +213,8 @@ def main() -> None:
     dangerous_loose: collections.Counter = collections.Counter()
     stricter: collections.Counter = collections.Counter()
     dangerous_stricter: collections.Counter = collections.Counter()   # routes the export drops as unsafe
-    for label, tricks, strictness, high_danger in configs:
-        ap = ArchipelagoSide({**{TRICK_OPTIONS[t]: level for t, level in tricks.items()},
+    for label, tricks, strictness, high_danger, other in configs:
+        ap = ArchipelagoSide({**{TRICK_OPTIONS[t]: level for t, level in tricks.items()}, **other,
                               "damage_strictness": strictness, "allow_highly_dangerous_logic": high_danger})
         options = ap.world.options
         if strictness not in rdv_by_strictness:
@@ -202,10 +224,11 @@ def main() -> None:
 
         def rdv_reachable(items: collections.Counter) -> set[int]:
             return rdv.reachable(items, options.starting_missiles.value, options.energy_per_tank.value, tricks,
-                                 high_danger)
+                                 high_danger, other)
 
         print(f"{label}: {len(tricks)} tricks, {options.damage_strictness.current_key} damage, "
-              f"highly dangerous {'on' if high_danger else 'off'} | start items AP {len(ap.reachable(collections.Counter(BASIC)))}, "
+              f"highly dangerous {'on' if high_danger else 'off'}, Other "
+              f"{''.join('1' if other[o] else '0' for o in STARTER_OTHER)} | start items AP {len(ap.reachable(collections.Counter(BASIC)))}, "
               f"Randovania {len(rdv_reachable(collections.Counter(BASIC)))} | all items AP {len(ap.reachable(full))}, "
               f"Randovania {len(rdv_reachable(full))} | {len(ap.moved)} pickups moved as filler-only", flush=True)
         for _ in range(args.samples):

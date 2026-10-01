@@ -41,6 +41,16 @@ class Impossible:
 
 IMPOSSIBLE = Impossible()
 
+# Events an Other-page option gives at the start (Randovania's bootstrap does the same): option -> events.
+OPTION_EVENTS = {
+    "hanubia_shortcut_no_grapple": {"Event: Hanubia - Ferenia Shortcut Grapple Block",
+                                    "Event: Hanubia - Speed Booster Puzzle Room Grapple Block"},
+    "hanubia_easier_path_to_itorash": {"Event: Hanubia - Total Recharge Station North Grapple Block"},
+    "x_starts_released": {"Event: Elun - Release X Parasites"},
+}
+# Options some routes depend on (exported as "settings": option -> whether it must be on).
+SETTING_OPTIONS = ("nerf_power_bombs", "x_starts_released")
+
 # Items the logic counts as amounts: needed amounts are in "min", or as "has" for at least one.
 AMOUNT_ITEMS = {"Flash Shift Upgrade"}
 
@@ -92,6 +102,10 @@ class _RuleBuilder:
             for damage_type, (constant, per_second) in ENVIRONMENT_DAMAGE_OPTIONS.items()}
         # Upgrades given by a progressive item: name -> (progressive item, how many give it).
         self.tiers: dict[str, tuple[str, int]] = world.progressive_tiers()
+        # Events the player's Other-page options give at the start, and those options' values.
+        self.free_events = {event for option, events in OPTION_EVENTS.items()
+                            if getattr(world.options, option) for event in events}
+        self.settings = {option: bool(getattr(world.options, option)) for option in SETTING_OPTIONS}
         self.dna_required = world.options.required_dna_count.value
         self.damage_reductions = damage_reductions
         # The player's level for each trick (Randovania short name -> 0..5).
@@ -142,7 +156,8 @@ class _RuleBuilder:
 
     def alternative(self, alt: dict[str, Any]) -> Rule:
         p = self.player
-        has = tuple(name for name in alt.get("has", ()) if name not in self.tiers and name not in AMOUNT_ITEMS)
+        has = tuple(name for name in alt.get("has", ()) if name not in self.tiers and name not in AMOUNT_ITEMS
+                    and name not in self.free_events)
         tiers = tuple(self.tiers[name] for name in alt.get("has", ()) if name in self.tiers)
         minimum = tuple({**{name: 1 for name in alt.get("has", ()) if name in AMOUNT_ITEMS},
                          **alt.get("min", {})}.items())
@@ -166,9 +181,16 @@ class _RuleBuilder:
 
         return rule
 
+    def free(self, alt: dict[str, Any]) -> bool:
+        """Whether an allowed alternative needs nothing the player has to collect."""
+        return (not set(alt.get("has", ())) - self.free_events
+                and not any(alt.get(key) for key in ("min", "damage", "dna")))
+
     def allows(self, alt: dict[str, Any]) -> bool:
         """Whether the player's trick levels (and highly dangerous logic setting) allow this alternative."""
         if alt.get("high_danger" if not self.high_danger else "no_high_danger"):
+            return False
+        if any(self.settings.get(option) != value for option, value in alt.get("settings", {}).items()):
             return False
         return all(self.trick_levels.get(trick, 0) >= level for trick, level in alt.get("tricks", {}).items())
 
@@ -179,8 +201,8 @@ class _RuleBuilder:
         allowed = [alt for alt in requirement if self.allows(alt)]
         if not allowed:
             return IMPOSSIBLE
-        if any(alt.keys() <= {"tricks", "high_danger", "no_high_danger"} for alt in allowed):
-            return None                       # only needs tricks (or danger) the player allows
+        if any(self.free(alt) for alt in allowed):
+            return None                       # only needs tricks, settings or events the player has
         alternatives = [self.alternative(alt) for alt in allowed]
         if len(alternatives) == 1:
             return alternatives[0]
