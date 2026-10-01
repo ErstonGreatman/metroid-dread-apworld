@@ -19,6 +19,7 @@ from .Locations import LOCATION_TABLE, DREAD_LOCATION_BASE
 from .Logic import completion_rule, create_regions
 from .Options import MetroidDreadOptions
 from .Presets import dread_options_presets
+from .Tricks import TRICK_OPTIONS
 
 
 class MetroidDreadWeb(WebWorld):
@@ -112,6 +113,9 @@ class MetroidDreadWorld(World):
             "death_link": bool(self.options.death_link.value),
             # The client's tracker needs these: the server doesn't send starting items to the client.
             "starting_items": sorted(self._get_precollected_names()),
+            # ...and the trick levels, to show what the player can reach. Only the enabled ones.
+            **{option: getattr(self.options, option).value for option in TRICK_OPTIONS.values()
+               if getattr(self.options, option).value},
         }
 
     def generate_output(self, output_directory: str) -> None:

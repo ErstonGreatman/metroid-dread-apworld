@@ -11,8 +11,10 @@ Every upgrade and expansion Samus would normally find on ZDR is moved somewhere 
 may be in another player's game, and some of your pickups hold items for other players. Logic makes sure the game can
 always be finished, but you may have to visit areas in a very different order than in the vanilla game.
 
-The logic comes from [Randovania](https://github.com/randovania/randovania)'s Metroid Dread database, with no tricks
-required. A handful of pickups can only be reached with tricks; they still count as checks but only ever hold filler.
+The logic comes from [Randovania](https://github.com/randovania/randovania)'s Metroid Dread database. By default no
+tricks are required; like in Randovania, you can enable each of its 26 tricks at the difficulty you're comfortable with
+(for example `trick_wall_jump: intermediate` in your YAML). A handful of pickups can only be reached with tricks: when
+your tricks don't reach them, they still count as checks but only ever hold filler.
 
 ## What is the goal?
 

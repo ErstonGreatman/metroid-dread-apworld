@@ -8,6 +8,8 @@ alternatives (any may be satisfied); each alternative combines:
     min     minimum amounts (item counts, or derived ammo quantities)
     damage  damage by type that must be survivable with current energy
     dna     the configured number of Metroid DNA
+    tricks  tricks needed, each at a minimum level (Randovania short name -> 1..5);
+            alternatives above the player's trick levels are left out
 """
 from __future__ import annotations
 
@@ -17,13 +19,21 @@ from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from BaseClasses import CollectionState, ItemClassification, LocationProgressType, Region
 
-from .Items import DreadItem
+from .Items import ITEM_TABLE, DreadItem
 from .Locations import DREAD_LOCATION_BASE, LOCATION_TABLE, DreadLocation
+from .Tricks import TRICK_OPTIONS
 
 if TYPE_CHECKING:
     from . import MetroidDreadWorld
 
 Rule = Callable[[CollectionState], bool]
+
+
+class Impossible:
+    """A requirement no alternative of which the player's trick levels allow."""
+
+
+IMPOSSIBLE = Impossible()
 
 POWER_BOMB_AMMO = 2          # ammo that comes with the Power Bomb item (Randovania default)
 
@@ -49,6 +59,8 @@ class _RuleBuilder:
         self.energy_per_tank = world.options.energy_per_tank.value
         self.dna_required = world.options.required_dna_count.value
         self.damage_reductions = damage_reductions
+        # The player's level for each trick (Randovania short name -> 0..5).
+        self.trick_levels = {trick: getattr(world.options, option).value for trick, option in TRICK_OPTIONS.items()}
 
     def quantity(self, state: CollectionState, key: str) -> int:
         p = self.player
@@ -98,11 +110,20 @@ class _RuleBuilder:
 
         return rule
 
-    def build(self, requirement: Optional[list[dict[str, Any]]]) -> Optional[Rule]:
-        """None = always accessible."""
+    def allows_tricks(self, alt: dict[str, Any]) -> bool:
+        """Whether the player's trick levels allow this alternative."""
+        return all(self.trick_levels.get(trick, 0) >= level for trick, level in alt.get("tricks", {}).items())
+
+    def build(self, requirement: Optional[list[dict[str, Any]]]) -> Optional[Rule] | Impossible:
+        """None = always accessible; IMPOSSIBLE = never (every alternative needs tricks the player hasn't)."""
         if requirement is None:
             return None
-        alternatives = [self.alternative(alt) for alt in requirement]
+        allowed = [alt for alt in requirement if self.allows_tricks(alt)]
+        if not allowed:
+            return IMPOSSIBLE
+        if any(alt.keys() <= {"tricks"} for alt in allowed):
+            return None                       # only needs tricks the player has
+        alternatives = [self.alternative(alt) for alt in allowed]
         if len(alternatives) == 1:
             return alternatives[0]
         return lambda state: any(alt(state) for alt in alternatives)
@@ -122,8 +143,10 @@ def create_regions(world: "MetroidDreadWorld") -> None:
 
     for data, region in zip(logic["regions"], regions):
         for event in data["events"]:
-            location = DreadLocation(player, event["location"], None, region)
             rule = rules.build(event["rule"])
+            if rule is IMPOSSIBLE:
+                continue                      # needs tricks above the player's levels
+            location = DreadLocation(player, event["location"], None, region)
             if rule:
                 location.access_rule = rule
             location.place_locked_item(
@@ -134,26 +157,50 @@ def create_regions(world: "MetroidDreadWorld") -> None:
             location = DreadLocation(player, _LOCATION_BY_INDEX[pickup["index"]],
                                      DREAD_LOCATION_BASE + pickup["index"], region)
             rule = rules.build(pickup["rule"])
-            if rule:
+            if rule is IMPOSSIBLE:
+                location.access_rule = lambda state: False   # moved by _settle_unreachable()
+            elif rule:
                 location.access_rule = rule
             region.locations.append(location)
 
-    # Pickups Randovania only reaches with tricks: placed next to their room and
-    # excluded, so they only ever hold filler and nothing depends on them.
-    for trick_only in logic["trick_only_pickups"]:
-        name = _LOCATION_BY_INDEX[trick_only["index"]]
-        for region in regions:
-            existing = next((loc for loc in region.locations if loc.name == name), None)
-            if existing:
-                region.locations.remove(existing)
-                break
-        target = regions[trick_only["region"]]
-        location = DreadLocation(player, name, DREAD_LOCATION_BASE + trick_only["index"], target)
-        location.progress_type = LocationProgressType.EXCLUDED
-        target.locations.append(location)
-
     for source, target, requirement in logic["edges"]:
-        regions[source].connect(regions[target], rule=rules.build(requirement))
+        rule = rules.build(requirement)
+        if rule is not IMPOSSIBLE:
+            regions[source].connect(regions[target], rule=rule)
+
+    _settle_unreachable(world, regions, logic)
+
+
+def _settle_unreachable(world: "MetroidDreadWorld", regions: list[Region], logic: dict[str, Any]) -> None:
+    """
+    Archipelago needs every location reachable once the player has everything.
+    With the player's trick levels, some may not be:
+      * pickups only reachable with tricks: moved next to their room (exported
+        per pickup) and excluded, so they only ever hold filler;
+      * events only reachable with tricks: left out, since nothing can use them.
+    Every other pickup is reachable without tricks.
+    """
+    player = world.player
+    state = CollectionState(world.multiworld)
+    for name, data in ITEM_TABLE.items():
+        state.prog_items[player][name] = data.max_capacity
+    events = [loc for region in regions for loc in region.locations if loc.address is None]
+    state.sweep_for_advancements(locations=events)
+
+    fallback = {t["index"]: t["region"] for t in logic["trick_only_pickups"]}
+    for region in regions:
+        for location in list(region.locations):
+            if location.can_reach(state):
+                continue
+            region.locations.remove(location)
+            if location.address is None:
+                continue                      # an event the player's tricks can't reach
+            index = location.address - DREAD_LOCATION_BASE
+            assert index in fallback, f"{location.name} is unreachable without being trick-only"
+            target = regions[fallback[index]]
+            moved = DreadLocation(player, location.name, location.address, target)
+            moved.progress_type = LocationProgressType.EXCLUDED
+            target.locations.append(moved)
 
 
 def completion_rule(world: "MetroidDreadWorld") -> Rule:

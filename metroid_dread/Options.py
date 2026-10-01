@@ -7,6 +7,8 @@ from Options import (
     StartInventoryPool,
 )
 
+from .Tricks import TrickOptions
+
 
 class StartingMissiles(Range):
     """
@@ -67,7 +69,7 @@ class ShuffleScrewAttack(DefaultOnToggle):
 
 
 @dataclass
-class MetroidDreadOptions(PerGameCommonOptions):
+class MetroidDreadOptions(PerGameCommonOptions, TrickOptions):   # TrickOptions: one option per trick
     start_inventory_from_pool: StartInventoryPool
     death_link: DeathLink
     starting_missiles: StartingMissiles

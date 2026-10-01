@@ -10,9 +10,14 @@ Setup (a separate folder keeps Randovania's GUI dependencies out of .venv):
     python tools/export_logic.py --randovania <dir>
 
 What gets exported
-  * Randovania's compiled world graph for its starter preset with every trick
-    disabled. Nodes joined by trivial connections in both directions are merged
-    into one region to keep Archipelago's region count down.
+  * Randovania's compiled world graph for its starter preset, with trick
+    requirements kept ("trick X at level N", listed under "tricks") rather than
+    resolved for one trick setting, so each player's own trick levels apply.
+    Nodes joined by trivial connections in both directions are merged into one
+    region to keep Archipelago's region count down.
+  * The tricks the logic uses, with Randovania's descriptions and the levels
+    each uses; metroid_dread/Tricks.py (one option per trick) is generated from
+    them.
   * Every requirement as a list of alternatives (OR); each alternative is an
     AND of items/events ("has"), amounts ("min", e.g. missile ammo), damage to
     survive ("damage") and a Metroid DNA gate ("dna").
@@ -23,8 +28,10 @@ What gets exported
     EMMI blob in Artaria). Randovania's own flood fill with every such event
     triggered as early as possible still reaches every pickup, so triggering
     them never locks anything away; warp-to-start covers any remaining case.
-  * Pickups Randovania can't reach without tricks are flagged "trick_only";
-    the world places them next to their room and only ever puts filler there.
+  * Pickups Randovania can't reach without tricks are flagged "trick_only",
+    with the nearest room reachable without tricks: when the player's tricks
+    don't reach them, the world moves them there and only ever puts filler
+    there.
 """
 from __future__ import annotations
 
@@ -53,7 +60,8 @@ ITEMS = {
 # Randovania ammo resources -> derived quantities computed by the world
 QUANTITIES = {"MissileAmmo": "@missile_ammo", "PBAmmo": "@power_bomb_ammo"}
 
-ITEM = "ITEM"   # Randovania resource type name
+ITEM, TRICK = "ITEM", "TRICK"   # Randovania resource type names
+MAX_TRICK_LEVEL = 5             # Randovania's Ludicrous
 
 
 def _load(randovania_dir: str):
@@ -72,6 +80,11 @@ def _load(randovania_dir: str):
     game = game_description_for_layout(config).get_mutable()
     patches = game_enum.generator.base_patches_factory.create_base_patches(
         config, random.Random(0), game, False, 0, rng_required=False)
+    # Randovania normally fixes each trick at its configured level, and the graph
+    # builder then folds every trick requirement into "always" or "never". Leaving
+    # the tricks unset keeps them as requirements ("trick X at level N"), so the
+    # world can apply each player's own trick levels.
+    game_enum.generator.bootstrap.trick_resources_for_configuration = lambda *args, **kwargs: []
     start_state, logic = resolver.setup_resolver(game, config, patches)
     return randovania, game, start_state, logic.graph
 
@@ -93,6 +106,7 @@ def _convert_alternative(alt, db_damage) -> dict | None:
     has: set[str] = set()
     minimum: dict[str, int] = {}
     damage: dict[str, int] = {}
+    tricks: dict[str, int] = {}
     dna = False
     amounts = {e.first for e in alt._other_resources}
 
@@ -113,6 +127,8 @@ def _convert_alternative(alt, db_damage) -> dict | None:
                     minimum[ITEMS[short]] = max(minimum.get(ITEMS[short], 0), amount)
             else:
                 return False                          # item not in the AP pool
+        elif kind == TRICK:                           # needs the trick at this level or higher
+            tricks[resource.short_name] = max(tricks.get(resource.short_name, 0), amount)
         else:                                         # events and node resources
             has.add(_event_name(resource))
         return True
@@ -136,6 +152,8 @@ def _convert_alternative(alt, db_damage) -> dict | None:
         out["damage"] = dict(sorted(damage.items()))
     if dna:
         out["dna"] = True
+    if tricks:
+        out["tricks"] = dict(sorted(tricks.items()))
     return out
 
 
@@ -155,13 +173,15 @@ def _convert_requirement(req, db_damage) -> list[dict] | None:
     return alternatives
 
 
-def _all_items_reachable(graph, start_state, game):
-    """(pickup indices, node indices, final resources) reachable with every item and no tricks."""
+def _all_items_reachable(graph, start_state, game, trick_level: int = 0):
+    """(pickup indices, node indices, final resources) reachable with every item and every trick at trick_level."""
     rdb = graph.resource_database
     res = start_state.resources.duplicate()
     gains = [(rdb.get_item(short), 1) for short in ITEMS] + [
         (rdb.get_item("MissileAmmo"), 999), (rdb.get_item("PBAmmo"), 99), (rdb.get_item("ETank"), 20)]
     gains += [(item, 1) for item in game.resource_database.item if item.long_name.startswith("Metroid DNA")]
+    if trick_level:
+        gains += [(trick, trick_level) for trick in game.resource_database.trick]
     res.add_resource_gain(gains)
     pickups: set[int] = set()
     all_reached: set[int] = set()
@@ -227,14 +247,16 @@ def export(randovania_dir: str) -> dict:
         })
 
     # ── node collection: events, node resources, pickups ──────────────────────
-    # Events that can't be collected without tricks are left out: Archipelago
-    # requires every location to be reachable, and logic can't use them anyway.
-    reachable_pickups, reachable_nodes, all_items = _all_items_reachable(graph, start_state, game)
+    # Events that can't be collected even with every trick are left out. The
+    # world drops the ones the player's trick levels can't reach, since
+    # Archipelago requires every location to be reachable.
+    reachable_pickups, reachable_nodes, _ = _all_items_reachable(graph, start_state, game)
+    max_pickups, max_nodes, max_items = _all_items_reachable(graph, start_state, game, MAX_TRICK_LEVEL)
     for n in nodes:
         rid = region_id[find(n.node_index)]
         collect_rule = _convert_requirement(n.requirement_to_collect, None)
-        collectable = (n.node_index in reachable_nodes and collect_rule != []
-                       and n.requirement_to_collect.satisfied(all_items, 99999))
+        collectable = (n.node_index in max_nodes and collect_rule != []
+                       and n.requirement_to_collect.satisfied(max_items, 99999))
         for resource, _ in (n.resource_gain(rdb) if collectable else ()):
             regions[rid]["events"].append({
                 "location": f"{n.full_name(separator=' - ')} [{resource.long_name}]",
@@ -257,7 +279,7 @@ def export(randovania_dir: str) -> dict:
                 continue
             rule = _convert_requirement(c.requirement, None)
             if rule == []:
-                continue                                  # impossible without tricks
+                continue                                  # impossible even with every trick
             if leave:
                 rule = [dict(alt, has=sorted(set(alt.get("has", [])) | set(leave))) for alt in (rule or [{}])]
             key = (src, dst)
@@ -271,6 +293,8 @@ def export(randovania_dir: str) -> dict:
                 edges[key] = rule
 
     # ── pickups that need tricks even with every item ─────────────────────────
+    # The world keeps them in their own region when the player's trick levels
+    # reach them, and otherwise moves them here, filler-only.
     incoming = collections.defaultdict(list)
     for m in nodes:
         for c in m.connections:
@@ -287,7 +311,8 @@ def export(randovania_dir: str) -> dict:
                         seen.add(prev)
                         queue.append(prev)
             assert queue, f"no reachable node leads to {n.full_name()}"
-            trick_only.append({"index": n.pickup_index.index, "region": region_id[find(queue[0])]})
+            trick_only.append({"index": n.pickup_index.index, "region": region_id[find(queue[0])],
+                               "reachable_with_tricks": n.pickup_index.index in max_pickups})
 
     victory = [e["location"] for r in regions for e in r["events"] if e["item"] == "Event: Ship"]
     assert victory, "victory event not found"
@@ -309,14 +334,27 @@ def export(randovania_dir: str) -> dict:
                                "name": n.full_name(separator=" - ")})
     hint_nodes.sort(key=lambda h: h["hint_id"])
 
+    # Tricks and the levels the exported logic actually uses for each.
+    used: dict[str, set[int]] = collections.defaultdict(set)
+    rules = [e["rule"] for r in regions for e in r["events"]] + [p["rule"] for r in regions for p in r["pickups"]]
+    rules += list(edges.values())
+    for rule in rules:
+        for alt in rule or ():
+            for name, level in alt.get("tricks", {}).items():
+                used[name].add(level)
+    tricks = [{"name": t.short_name, "long_name": t.long_name, "description": t.description,
+               "levels": sorted(used[t.short_name])}
+              for t in game.resource_database.trick if used[t.short_name]]
+
     debug_node_regions = {n.full_name(): region_id[find(n.node_index)] for n in nodes}
 
     return {
         "_debug_node_regions": debug_node_regions,
         "source": {
             "randovania": getattr(randovania, "VERSION", None) or _version(),
-            "preset": "starter_preset, all tricks disabled",
+            "preset": "starter_preset, with trick requirements kept per level",
         },
+        "tricks": tricks,
         "start_region": region_id[find(start_state.node.node_index)],
         "victory_item": "Event: Ship",
         "damage_reductions": damage,
@@ -325,6 +363,46 @@ def export(randovania_dir: str) -> dict:
         "trick_only_pickups": sorted(trick_only, key=lambda t: t["index"]),
         "hint_nodes": hint_nodes,
     }
+
+
+LEVEL_NAMES = ["disabled", "beginner", "intermediate", "advanced", "expert", "ludicrous"]   # 0..5
+TRICKS_OUT = ROOT / "metroid_dread" / "Tricks.py"
+
+
+def _option_name(long_name: str) -> str:
+    """'Heat/Cold Runs' -> 'trick_heat_cold_runs'."""
+    words = "".join(ch.lower() if ch.isalnum() else " " for ch in long_name).split()
+    return "trick_" + "_".join(words)
+
+
+def write_tricks_module(tricks: list[dict], randovania_version: str) -> None:
+    """Generate metroid_dread/Tricks.py: one Choice option per trick, with the levels it uses."""
+    lines = [
+        '"""',
+        "Trick options, one per Randovania trick, each offering Disabled and the levels",
+        "the logic uses for it.",
+        "",
+        f"GENERATED by tools/export_logic.py from Randovania {randovania_version}'s Metroid Dread",
+        "database. Don't edit by hand: re-run the export.",
+        '"""',
+        "from dataclasses import dataclass",
+        "from typing import Dict",
+        "",
+        "from Options import Choice",
+        "",
+    ]
+    for trick in tricks:
+        description = " ".join(trick["description"].split()).replace("\\", "\\\\").replace('"""', "'''")
+        lines += ["", f"class Trick{trick['name']}(Choice):", f'    """{description}"""',
+                  f"    display_name = {trick['long_name']!r}"]
+        lines += [f"    option_{LEVEL_NAMES[level]} = {level}" for level in [0] + trick["levels"]]
+        lines += ["    default = 0", ""]
+    lines += ["", "@dataclass", "class TrickOptions:"]
+    lines += [f"    {_option_name(t['long_name'])}: Trick{t['name']}" for t in tricks]
+    lines += ["", "", "# Randovania trick short name -> option name", "TRICK_OPTIONS: Dict[str, str] = {"]
+    lines += [f"    {t['name']!r}: {_option_name(t['long_name'])!r}," for t in tricks]
+    lines += ["}", ""]
+    TRICKS_OUT.write_text("\n".join(lines), encoding="utf-8")
 
 
 def _version() -> str:
@@ -346,12 +424,15 @@ def main() -> None:
         pathlib.Path(args.debug_map).write_text(json.dumps(debug_map, indent=1), encoding="utf-8")
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+    write_tricks_module(data["tricks"], data["source"]["randovania"])
 
     events = sum(len(r["events"]) for r in data["regions"])
     print(f"Randovania {data['source']['randovania']}")
     print(f"regions: {len(data['regions'])}  edges: {len(data['edges'])}  events: {events}  "
           f"trick-only pickups: {len(data['trick_only_pickups'])}")
-    print(f"wrote {OUT} ({OUT.stat().st_size // 1024} KiB)")
+    trick_reachable = sum(t["reachable_with_tricks"] for t in data["trick_only_pickups"])
+    print(f"tricks: {len(data['tricks'])}  (trick-only pickups reachable with every trick: {trick_reachable})")
+    print(f"wrote {OUT} ({OUT.stat().st_size // 1024} KiB) and {TRICKS_OUT.name}")
 
 
 if __name__ == "__main__":
