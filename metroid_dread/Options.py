@@ -22,16 +22,93 @@ class StartingMissiles(Range):
     default = 15
 
 
+class ImmediateEnergyParts(DefaultOnToggle):
+    """
+    If enabled, each Energy Part immediately raises maximum energy by a quarter of an Energy Tank.
+    If disabled, as in the original game, only each set of 4 Energy Parts raises it, by a whole tank.
+    """
+    display_name = "Immediate Energy Part"
+
+
 class EnergyPerTank(Range):
     """
     Energy gained per Energy Tank (4 Energy Parts make one tank). Vanilla is 100.
     Samus starts with this much energy minus 1 (99 by default).
     Logic accounts for the value when judging heat, cold and damage.
+    Only used with Immediate Energy Part; without it, every tank gives 100, as in Randovania.
     """
     display_name = "Energy Per Tank"
-    range_start = 10
+    range_start = 25   # below this, Samus can't survive the bosses even with every tank and suit
     range_end = 999
     default = 100
+    enabled_by = "immediate_energy_parts"   # the client's Options tab greys it out otherwise
+
+
+class ConstantHeatDamage(DefaultOnToggle):
+    """
+    If enabled, heated rooms deal a fixed damage per second (below), instead of the original
+    game's damage that scales up over time. Logic scales the energy it expects heat runs to
+    take with that damage. If disabled, logic never expects a heat run: it requires protection.
+    Logic only expects heat runs with tricks such as Suitless.
+    """
+    display_name = "Constant Heat Damage"
+
+
+class HeatDamagePerSecond(Range):
+    """Damage per second in heated rooms, with Constant Heat Damage. 0 makes them harmless."""
+    display_name = "Heat Damage Per Second"
+    range_start = 0
+    range_end = 1000
+    default = 20
+    enabled_by = "constant_heat_damage"
+
+
+class ConstantColdDamage(DefaultOnToggle):
+    """
+    If enabled, cold rooms deal a fixed damage per second (below), instead of the original
+    game's damage that scales up over time. Logic scales the energy it expects cold runs to
+    take with that damage. If disabled, logic never expects a cold run: it requires protection.
+    Logic only expects cold runs with tricks such as Suitless.
+    """
+    display_name = "Constant Cold Damage"
+
+
+class ColdDamagePerSecond(Range):
+    """Damage per second in cold rooms, with Constant Cold Damage. 0 makes them harmless."""
+    display_name = "Cold Damage Per Second"
+    range_start = 0
+    range_end = 1000
+    default = 20
+    enabled_by = "constant_cold_damage"
+
+
+class ConstantLavaDamage(DefaultOnToggle):
+    """
+    If enabled, lava deals a fixed damage per second (below), instead of the original game's
+    damage that scales up over time. Logic scales the energy it expects lava to take with that
+    damage. If disabled, logic never expects Samus to cross lava unprotected.
+    Logic only expects that with tricks such as Suitless.
+    """
+    display_name = "Constant Lava Damage"
+
+
+class LavaDamagePerSecond(Range):
+    """Damage per second in lava, with Constant Lava Damage. 0 makes it harmless."""
+    display_name = "Lava Damage Per Second"
+    range_start = 0
+    range_end = 1000
+    default = 20
+    enabled_by = "constant_lava_damage"
+
+
+# Environmental damage type in the logic -> (Constant ... Damage option, its Damage Per Second option).
+ENVIRONMENT_DAMAGE_OPTIONS = {
+    "Heat Damage": ("constant_heat_damage", "heat_damage_per_second"),
+    "Cold Damage": ("constant_cold_damage", "cold_damage_per_second"),
+    "Lava Damage": ("constant_lava_damage", "lava_damage_per_second"),
+}
+# The damage per second that the exported logic's amounts assume (Randovania's starter preset).
+LOGIC_DAMAGE_PER_SECOND = 20
 
 
 class RequiredDNACount(Range):
@@ -74,7 +151,14 @@ class MetroidDreadOptions(PerGameCommonOptions, TrickOptions):   # TrickOptions:
     start_inventory_from_pool: StartInventoryPool
     death_link: DeathLink
     starting_missiles: StartingMissiles
+    immediate_energy_parts: ImmediateEnergyParts
     energy_per_tank: EnergyPerTank
+    constant_heat_damage: ConstantHeatDamage
+    heat_damage_per_second: HeatDamagePerSecond
+    constant_cold_damage: ConstantColdDamage
+    cold_damage_per_second: ColdDamagePerSecond
+    constant_lava_damage: ConstantLavaDamage
+    lava_damage_per_second: LavaDamagePerSecond
     required_dna_count: RequiredDNACount
     shuffle_pulse_radar: ShufflePulseRadar
     shuffle_phantom_cloak: ShufflePhantomCloak
@@ -87,6 +171,7 @@ dread_option_groups = [
     OptionGroup("Trick Level", [field.type for field in fields(TrickOptions)], start_collapsed=True),
     OptionGroup("Goal", [RequiredDNACount]),
     OptionGroup("Pickup Pool", [StartingMissiles, ShufflePulseRadar, ShufflePhantomCloak, ShuffleScrewAttack]),
-    OptionGroup("Energy", [EnergyPerTank]),
+    OptionGroup("Energy", [ImmediateEnergyParts, EnergyPerTank, ConstantHeatDamage, HeatDamagePerSecond,
+                           ConstantColdDamage, ColdDamagePerSecond, ConstantLavaDamage, LavaDamagePerSecond]),
     OptionGroup("Other", [DeathLink]),
 ]

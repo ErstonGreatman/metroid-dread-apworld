@@ -125,38 +125,46 @@ def _build_starting_items(patch: dict) -> dict[str, int]:
     return starting
 
 
-def _acquired_text(item: str, energy_per_tank: float) -> str:
+def _constant_damage(slot_data: dict) -> dict[str, Optional[int]]:
+    """open-dread-rando's constant_environment_damage from the Energy options."""
+    return {kind: (int(slot_data.get(f"{kind}_damage_per_second", 20))
+                   if slot_data.get(f"constant_{kind}_damage", True) else None)
+            for kind in ("heat", "cold", "lava")}
+
+
+def _acquired_text(item: str, energy_per_tank: float, immediate_parts: bool) -> str:
     """Dread's own pickup message for our items (as Randovania writes it)."""
     expansions = {
         "Missile Tank":    "Missile Tank acquired.\nMissile capacity increased by 2.",
         "Missile+ Tank":   "Missile+ Tank acquired.\nMissile capacity increased by 10.",
         "Power Bomb Tank": "Power Bomb Tank acquired.\nPower Bomb capacity increased by 1.",
         "Energy Tank":     f"Energy Tank acquired.\nEnergy capacity increased by {energy_per_tank:g}.",
-        # immediate_energy_parts is on, so each part adds a quarter tank right away
-        "Energy Part":     f"Energy Part acquired.\nEnergy capacity increased by {energy_per_tank / 4:g}.",
+        # With immediate Energy Parts each part adds a quarter tank right away; otherwise Dread's own text.
+        "Energy Part":     (f"Energy Part acquired.\nEnergy capacity increased by {energy_per_tank / 4:g}."
+                            if immediate_parts else "Energy Part acquired.\nCollect 4 to increase energy capacity."),
     }
     return expansions.get(item, f"{item} acquired.")
 
 
-def _pickup_caption(pickup_entry: dict, player: int, energy_per_tank: float) -> str:
+def _pickup_caption(pickup_entry: dict, player: int, energy_per_tank: float, immediate_parts: bool) -> str:
     """The text shown when Samus collects the pickup."""
     item = pickup_entry.get("ap_item_name")
     if not item:
         return "Archipelago Item"
     if pickup_entry.get("ap_item_player") == player:
         # The client then delivers the item without a second popup.
-        return _acquired_text(item, energy_per_tank)
+        return _acquired_text(item, energy_per_tank, immediate_parts)
     return f"Found {pickup_entry['ap_item_player_name']}'s {item}."
 
 
 def _build_pickup_entry(pickup_entry: dict, game_meta: dict, player: int,
-                        energy_per_tank: float) -> dict[str, Any]:
+                        energy_per_tank: float, immediate_parts: bool) -> dict[str, Any]:
     """Build one open-dread-rando pickup entry for a remote (AP) pickup."""
     pickup_type = game_meta["pickup_type"]
 
     entry: dict[str, Any] = {
         "pickup_type": pickup_type,
-        "caption": _pickup_caption(pickup_entry, player, energy_per_tank),
+        "caption": _pickup_caption(pickup_entry, player, energy_per_tank, immediate_parts),
         "resources": [[{"item_id": "ITEM_NONE", "quantity": 0}]],
         "conditional_resources": [],
         "convert": [],
@@ -193,6 +201,8 @@ def _build_pickup_entry(pickup_entry: dict, game_meta: dict, player: int,
 
 def _build_patch_data(patch: dict, pickup_data: dict[int, dict]) -> dict[str, Any]:
     slot_data = patch["slot_data"]
+    # Patch files from before the Energy options had immediate parts and 20 damage per second.
+    immediate_parts = bool(slot_data.get("immediate_energy_parts", True))
 
     pickups_list: list[dict] = []
     for pickup_entry in patch["pickups"]:
@@ -202,7 +212,7 @@ def _build_patch_data(patch: dict, pickup_data: dict[int, dict]) -> dict[str, An
             print(f"  WARNING: no game metadata for pickup_index {idx}, skipping")
             continue
         pickups_list.append(_build_pickup_entry(pickup_entry, game_meta, patch["player"],
-                                                float(slot_data["energy_per_tank"])))
+                                                float(slot_data["energy_per_tank"]), immediate_parts))
 
     return {
         "configuration_identifier": patch["layout_uuid"],
@@ -240,7 +250,7 @@ def _build_patch_data(patch: dict, pickup_data: dict[int, dict]) -> dict[str, An
             "split_saves": False,
         },
         "energy_per_tank":          float(slot_data["energy_per_tank"]),
-        "immediate_energy_parts":   True,
+        "immediate_energy_parts":   immediate_parts,
         "has_flash_upgrades":       False,
         "has_speed_upgrades":       False,
         "enable_remote_lua":        True,
@@ -251,9 +261,9 @@ def _build_patch_data(patch: dict, pickup_data: dict[int, dict]) -> dict[str, An
         "mod_category":             "romfs",
         "enable_logging":           False,
         "skip_item_popups":         False,
-        # Damage per second in heated/cold rooms and lava. 0 would make them
-        # harmless; 20 is Randovania's default, which its logic (ours) assumes.
-        "constant_environment_damage": {"heat": 20, "cold": 20, "lava": 20},
+        # Damage per second in heated/cold rooms and lava (0: harmless), or None for
+        # the game's own damage that scales up over time. The logic follows these.
+        "constant_environment_damage": _constant_damage(slot_data),
         "game_patches": {
             "raven_beak_damage_table_handling": "consistent_low",
             # These must match the Randovania preset the logic was exported from

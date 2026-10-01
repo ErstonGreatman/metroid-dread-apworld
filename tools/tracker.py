@@ -89,6 +89,7 @@ class TrackerState:
         self.items.update(received_items)
         self.starting_missiles = int(slot_data.get("starting_missiles", 15))
         self.energy_per_tank = int(slot_data.get("energy_per_tank", 100))
+        self.immediate_parts = bool(slot_data.get("immediate_energy_parts", True))
         self.dna_required = int(slot_data.get("required_dna_count", 0))
         self.checked = set(checked)
         self.names = {ap_id: name for name, ap_id in LOCATION_TABLE.items()}
@@ -100,8 +101,9 @@ class TrackerState:
 
     @property
     def max_energy(self) -> int:
-        tanks = self.items["Energy Tank"] + self.items["Energy Part"] // 4
-        return self.energy_per_tank - 1 + self.energy_per_tank * tanks
+        from worlds.metroid_dread.Logic import max_energy
+        return max_energy(self.energy_per_tank, self.items["Energy Tank"], self.items["Energy Part"],
+                          self.immediate_parts)
 
     @property
     def max_missiles(self) -> int:

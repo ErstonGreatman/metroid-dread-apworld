@@ -36,7 +36,8 @@ See the guide on setting up a basic YAML at the Archipelago setup guide:
 On the Metroid Dread Client's **Options** tab, enter your player name, choose your options and click **Save YAML**.
 The options are grouped into categories like Randovania's (Trick Level, Location Pool, Goal, Pickup Pool, Energy, Other).
 Its **Preset** menu fills everything in at once: **Everything shuffled** (the defaults) or **Prototype E.M.M.I.
-Skip**. The Player Options page offers the same presets.
+Skip**. The Player Options page offers the same presets. **Manage preset** saves, describes, shares and imports
+your own presets.
 The [Player Options page](/games/Metroid%20Dread/player-options) and the Archipelago Launcher's
 **Generate Template Options** make one too.
 
@@ -45,7 +46,9 @@ The options are:
 | Option | Description |
 |---|---|
 | Starting Missiles | Missiles Samus starts with, 1–30 (default 15). |
-| Energy Per Tank | Energy gained per Energy Tank (default 100). Samus starts with this value minus 1. |
+| Immediate Energy Part | Each Energy Part raises maximum energy by a quarter tank right away (default on). Off: only every 4 parts count, as in the original game. |
+| Energy Per Tank | Energy gained per Energy Tank, 25–999 (default 100). Samus starts with this value minus 1. Only with Immediate Energy Part; otherwise 100. |
+| Constant Heat / Cold / Lava Damage | Heated rooms, cold rooms and lava deal a fixed damage per second, 0–1000 (default on, 20), instead of the game's damage that scales up over time. The logic scales the heat, cold and lava runs it expects (only with tricks such as Suitless) with it; off, it never expects one. |
 | Required Metroid DNA | Metroid DNA needed to reach Raven Beak, 0–12 (default 0). |
 | Shuffle Pulse Radar / Phantom Cloak / Screw Attack | Shuffle the item, or start with it (all shuffled by default). |
 | Death Link | Share deaths with the other Death Link players. |

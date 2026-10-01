@@ -72,6 +72,9 @@ SECTIONS = {
     "Preset Info": [PRESET_DESCRIPTION],
 }
 CATEGORIES = [category for categories in SECTIONS.values() for category in categories]
+# Headings within a category, before the option they name, like Randovania's Energy page.
+SUBHEADINGS = {"immediate_energy_parts": "Energy Part", "energy_per_tank": "Energy Tank",
+               "constant_heat_damage": "Environmental Damage"}
 
 
 def category_options(category: str) -> List[str]:
@@ -203,6 +206,9 @@ class OptionsTab(MDBoxLayout):
                         padding=(0, 0, 0, dp(8))))
                 for name in names:
                     option = self.options[name]
+                    if name in SUBHEADINGS:
+                        form.add_widget(_label(f"[b]{SUBHEADINGS[name]}[/b]", markup=True,
+                                               padding=(0, dp(8) if len(form.children) > 1 else 0, 0, dp(4))))
                     form.add_widget(self._option_row(name, option, saved_values.get(name, option.default)))
                     form.add_widget(_label(_description(option), theme_text_color="Secondary",
                                            padding=(dp(172), 0, 0, dp(8))))
@@ -226,6 +232,15 @@ class OptionsTab(MDBoxLayout):
         self.category_area = MDBoxLayout()
         body.add_widget(self.category_area)
         self.add_widget(body)
+        # Options that only apply while a switch is on (enabled_by) are greyed out while it's off.
+        for name, option in self.options.items():
+            switch = getattr(option, "enabled_by", None)
+            if switch in self.inputs:
+                def follow(_switch, active, name=name):
+                    self.inputs[name].disabled = not active
+                self.inputs[switch].bind(active=follow)
+                follow(self.inputs[switch], self.inputs[switch].active)
+
         self.show_category(saved.get("category") if saved.get("category") in self.categories
                            else next(iter(self.categories)))
         self._show_preset_info()

@@ -74,6 +74,11 @@ class MetroidDreadWorld(World):
 
     def generate_early(self) -> None:
         """Push always-starting items into the precollected pool."""
+        # Without immediate Energy Parts the patcher gives every tank 100 energy, as Randovania's
+        # does; the logic, the patch and the tracker all read this value, so they agree.
+        if not self.options.immediate_energy_parts:
+            self.options.energy_per_tank.value = 100
+
         always_starting = set(STARTING_ITEMS)
 
         # Options can downgrade Pulse Radar / Phantom Cloak / Screw Attack to
@@ -110,6 +115,10 @@ class MetroidDreadWorld(World):
         return {
             "starting_missiles": self.options.starting_missiles.value,
             "energy_per_tank": self.options.energy_per_tank.value,
+            # The patcher and the tracker need the Energy options too, by their option names.
+            **{option: getattr(self.options, option).value for option in (
+                "immediate_energy_parts", "constant_heat_damage", "heat_damage_per_second", "constant_cold_damage",
+                "cold_damage_per_second", "constant_lava_damage", "lava_damage_per_second")},
             "required_dna_count": self.options.required_dna_count.value,
             "death_link": bool(self.options.death_link.value),
             # The client's tracker needs these: the server doesn't send starting items to the client.

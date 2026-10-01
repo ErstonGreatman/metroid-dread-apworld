@@ -21,6 +21,7 @@ from BaseClasses import CollectionState, ItemClassification, LocationProgressTyp
 
 from .Items import ITEM_TABLE, DreadItem
 from .Locations import DREAD_LOCATION_BASE, LOCATION_TABLE, DreadLocation
+from .Options import ENVIRONMENT_DAMAGE_OPTIONS, LOGIC_DAMAGE_PER_SECOND
 from .TrickOptions import TRICK_OPTIONS
 
 if TYPE_CHECKING:
@@ -50,6 +51,16 @@ def load_logic() -> dict[str, Any]:
     return _logic
 
 
+def max_energy(energy_per_tank: int, tanks: int, parts: int, immediate_parts: bool) -> int:
+    """
+    Samus's maximum energy, as Randovania's DreadDamageState counts it: she starts with one
+    tank minus 1 (99 with the default 100), every 4 parts make a tank, and with immediate
+    Energy Parts each leftover part adds a quarter tank.
+    """
+    partial = (energy_per_tank * (parts % 4)) // 4 if immediate_parts else 0
+    return energy_per_tank - 1 + energy_per_tank * (tanks + parts // 4) + partial
+
+
 class _RuleBuilder:
     """Turns exported requirements into CollectionState predicates for one player."""
 
@@ -57,6 +68,13 @@ class _RuleBuilder:
         self.player = world.player
         self.starting_missiles = world.options.starting_missiles.value
         self.energy_per_tank = world.options.energy_per_tank.value
+        self.immediate_parts = bool(world.options.immediate_energy_parts.value)
+        # How the exported heat/cold/lava amounts scale with the player's damage per second;
+        # None where the damage isn't constant, so no amount of energy is enough unprotected.
+        self.damage_scale: dict[str, Optional[float]] = {
+            damage_type: (getattr(world.options, per_second).value / LOGIC_DAMAGE_PER_SECOND
+                          if getattr(world.options, constant).value else None)
+            for damage_type, (constant, per_second) in ENVIRONMENT_DAMAGE_OPTIONS.items()}
         self.dna_required = world.options.required_dna_count.value
         self.damage_reductions = damage_reductions
         # The player's level for each trick (Randovania short name -> 0..5).
@@ -77,16 +95,21 @@ class _RuleBuilder:
 
     def energy(self, state: CollectionState) -> int:
         p = self.player
-        # The game starts Samus at one tank minus 1 (99 with the default 100).
-        return (self.energy_per_tank - 1 + self.energy_per_tank * state.count("Energy Tank", p)
-                + self.energy_per_tank * state.count("Energy Part", p) // 4)
+        return max_energy(self.energy_per_tank, state.count("Energy Tank", p), state.count("Energy Part", p),
+                          self.immediate_parts)
 
     def damage_taken(self, state: CollectionState, damage: tuple[tuple[str, int], ...]) -> float:
         total = 0.0
         for damage_type, amount in damage:
             multipliers = [m for item, m in self.damage_reductions.get(damage_type, {}).items()
                            if state.has(item, self.player)]
-            total += amount * (min(multipliers) if multipliers else 1.0)
+            multiplier = min(multipliers) if multipliers else 1.0
+            scale = self.damage_scale.get(damage_type, 1.0)
+            if scale is None:
+                if multiplier > 0:
+                    return float("inf")   # damage that scales up over time: only full protection will do
+                continue
+            total += amount * multiplier * scale
         return total
 
     def alternative(self, alt: dict[str, Any]) -> Rule:
