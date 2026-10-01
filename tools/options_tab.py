@@ -21,11 +21,12 @@ from kivymd.uix.label import MDIcon, MDLabel
 from kivymd.uix.menu import MDDropdownMenu
 from kivy.uix.scrollview import ScrollView
 from kivymd.uix.selectioncontrol import MDCheckbox, MDSwitch
+from kivymd.uix.slider import MDSlider, MDSliderHandle
 
 import Utils
 from CommonClient import logger
 from kvui import ConnectBarTextInput
-from Options import Option, Range, Toggle
+from Options import Choice, Option, Range, Toggle
 from ui_common import scrolling
 
 GAME = "Metroid Dread"
@@ -40,11 +41,12 @@ def dread_options() -> Dict[str, Type[Option]]:
     Archipelago's common options (item links, local items, ...) are left to the
     YAML for players who want them.
     """
-    from worlds.metroid_dread import Options as dread
+    from worlds.metroid_dread import Options as dread, TrickOptions as tricks
     # type_hints resolves the annotations, which Archipelago's Options module leaves as strings.
     options = {name: option for name, option in dread.MetroidDreadOptions.type_hints.items()
-               if issubclass(option, (Range, Toggle))
-               and (option.__module__ == dread.__name__ or name == "death_link")}
+               if (issubclass(option, (Range, Toggle))
+                   and (option.__module__ == dread.__name__ or name == "death_link"))
+               or (issubclass(option, Choice) and option.__module__ == tricks.__name__)}
     if "death_link" in options:
         options["death_link"] = options.pop("death_link")   # after the Dread options
     return options
@@ -152,6 +154,12 @@ class OptionsTab(MDBoxLayout):
                 names = [name for name in category_options(category) if name in self.options]
                 if not names:
                     continue                      # nothing in it yet (e.g. Generation, Hints)
+                if category == "Trick Level":
+                    form.add_widget(_label(
+                        "Randovania's tricks. The logic may require each one up to the level you choose; "
+                        "they're all disabled by default. Like in Randovania, it's always possible to get "
+                        "stuck by going somewhere you can't leave, so save often.", theme_text_color="Secondary",
+                        padding=(0, 0, 0, dp(8))))
                 for name in names:
                     option = self.options[name]
                     form.add_widget(self._option_row(name, option, saved_values.get(name, option.default)))
@@ -201,6 +209,21 @@ class OptionsTab(MDBoxLayout):
             widget.active = bool(value)   # not in the constructor: its handler needs the built switch
             row.add_widget(widget)
             row.add_widget(Widget())
+        elif issubclass(option, Choice):
+            # A trick: a slider stepping through just the levels this trick has, like Randovania's.
+            levels = sorted(option.name_lookup)
+            widget = MDSlider(MDSliderHandle(), min=0, max=len(levels) - 1, step=1, pos_hint={"center_y": 0.5})
+            widget.levels = levels
+            level_label = _label(" ", size_hint_x=None, width=dp(110), pos_hint={"center_y": 0.5})
+
+            def show_level(*_):
+                level_label.text = option.name_lookup[levels[int(widget.value)]].title()
+
+            widget.bind(value=show_level)
+            widget.value = levels.index(option.from_any(value).value)
+            show_level()
+            row.add_widget(widget)
+            row.add_widget(level_label)
         else:
             widget = ConnectBarTextInput(text=str(value), size_hint_x=None, width=dp(120),
                                          pos_hint={"center_y": 0.5})
@@ -225,12 +248,12 @@ class OptionsTab(MDBoxLayout):
                            if ap_id - DREAD_LOCATION_BASE in trick_indices}
         # The pickups set to Shuffled (no progression): what saving reads, whether or not
         # their rows have been built.
-        self.no_progression_names: Set[str] = (set(excluded) & set(LOCATION_TABLE)) | self.trick_only
+        self.no_progression_names: Set[str] = set(excluded) & set(LOCATION_TABLE)
 
         form.add_widget(_label(
             "Shuffled (no progression): the pickup never holds a progression or useful item, for any "
-            "player, only filler. Use it to keep a skip safe. Pickups that need tricks are always "
-            "shuffled with no progression. Click an area to open it.", theme_text_color="Secondary"))
+            "player, only filler. Use it to keep a skip safe. Pickups marked (needs tricks) only ever hold "
+            "filler unless your trick levels reach them. Click an area to open it.", theme_text_color="Secondary"))
         # Search: typing shows only the pickups whose name contains the text.
         search_row = MDBoxLayout(orientation="horizontal", spacing=dp(12), size_hint_y=None, height=dp(36))
         search_row.add_widget(_label("Search pickups", size_hint_x=None, width=dp(160), pos_hint={"center_y": 0.5}))
@@ -268,14 +291,13 @@ class OptionsTab(MDBoxLayout):
         """The pickup's row, built the first time it is shown."""
         if name in self.pickup_rows:
             return self.pickup_rows[name]
-        locked = name in self.trick_only
         row = MDBoxLayout(orientation="horizontal", size_hint_y=None, height=dp(32))
-        row.add_widget(_label(f"{room}   (needs tricks)" if locked else room,
+        row.add_widget(_label(f"{room}   (needs tricks)" if name in self.trick_only else room,
                               padding=(dp(40), 0, 0, 0), pos_hint={"center_y": 0.5}))
         choices = []
         for text, width in (("Shuffled", dp(90)), ("Shuffled (no progression)", dp(200))):
             box = MDCheckbox(group=f"pickup {name}", size_hint=(None, None), size=(dp(32), dp(32)),
-                             pos_hint={"center_y": 0.5}, disabled=locked)
+                             pos_hint={"center_y": 0.5})
             row.add_widget(box)
             row.add_widget(_label(text, size_hint_x=None, width=width, pos_hint={"center_y": 0.5}))
             choices.append(box)
@@ -284,8 +306,6 @@ class OptionsTab(MDBoxLayout):
         (no_progression if name in self.no_progression_names else shuffled).active = True
 
         def chosen(_box, active):
-            if locked:
-                return
             (self.no_progression_names.add if active else self.no_progression_names.discard)(name)
             self._update_header(name.split(" - ", 1)[0])
 
@@ -354,9 +374,11 @@ class OptionsTab(MDBoxLayout):
             widget = self.inputs[option_name]
             if issubclass(option, Toggle):
                 widget.active = bool(value)
+            elif issubclass(option, Choice):
+                widget.value = widget.levels.index(value)
             else:
                 widget.text = str(value)
-        self.no_progression_names = set(preset.get("exclude_locations", [])) | self.trick_only
+        self.no_progression_names = set(preset.get("exclude_locations", []))
         # Rows already built show the new choices; the others are built from the set when shown.
         for pickup, (shuffled, no_progression) in self.pickup_choices.items():
             (no_progression if pickup in self.no_progression_names else shuffled).active = True
@@ -375,13 +397,17 @@ class OptionsTab(MDBoxLayout):
             if issubclass(option, Toggle):
                 values[name] = bool(widget.active)
                 continue
+            if issubclass(option, Choice):
+                level = widget.levels[int(widget.value)]
+                if level != option.default:   # only the tricks turned on, by name: "intermediate"
+                    values[name] = option.name_lookup[level]
+                continue
             text = widget.text.strip()
             try:
                 values[name] = option.from_any(int(text)).value
             except Exception:
                 return f"{label} must be a whole number from {option.range_start} to {option.range_end}.", values
-        # The trick-only pickups are excluded by the world itself.
-        excluded = sorted(self.no_progression_names - self.trick_only)
+        excluded = sorted(self.no_progression_names)
         if excluded:
             values["exclude_locations"] = excluded
         return None, values
@@ -411,7 +437,7 @@ class OptionsTab(MDBoxLayout):
         self.status.text = f"Saved {path}"
         # Each no-progression pickup needs a filler item; Metroid Dread's pool has about 58 (fewer
         # with Metroid DNA), and other games' filler may help. Too many and generation fails.
-        no_progression = len(values.get("exclude_locations", [])) + len(self.trick_only)
+        no_progression = len(values.get("exclude_locations", []))
         if no_progression > 50:
             self.status.text += (f"\nNote: {no_progression} pickups are shuffled with no progression. If the "
                                  "multiworld hasn't enough filler items for them, generation will fail.")

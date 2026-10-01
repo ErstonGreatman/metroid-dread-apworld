@@ -34,7 +34,7 @@ See the guide on setting up a basic YAML at the Archipelago setup guide:
 ### Where do I get a config file?
 
 On the Metroid Dread Client's **Options** tab, enter your player name, choose your options and click **Save YAML**.
-The options are grouped into categories like Randovania's (Location Pool, Goal, Pickup Pool, Energy, Other).
+The options are grouped into categories like Randovania's (Trick Level, Location Pool, Goal, Pickup Pool, Energy, Other).
 Its **Preset** menu fills everything in at once: **Everything shuffled** (the defaults) or **Prototype E.M.M.I.
 Skip**. The Player Options page offers the same presets.
 The [Player Options page](/games/Metroid%20Dread/player-options) and the Archipelago Launcher's
@@ -49,6 +49,7 @@ The options are:
 | Required Metroid DNA | Metroid DNA needed to reach Raven Beak, 0–12 (default 0). |
 | Shuffle Pulse Radar / Phantom Cloak / Screw Attack | Shuffle the item, or start with it (all shuffled by default). |
 | Death Link | Share deaths with the other Death Link players. |
+| Tricks | Each of Randovania's 26 tricks, Disabled (the default) up to the levels it has, on the client's **Trick Level** tab or e.g. `trick_wall_jump: intermediate` in a YAML. The logic may then require it up to that level. |
 | Pickups | Each pickup is **Shuffled** or **Shuffled (no progression)**: the latter only ever holds filler, for example to keep a skip safe. In a YAML, list those pickups under `exclude_locations`. |
 
 ## Generating a game
