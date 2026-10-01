@@ -1,4 +1,4 @@
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, make_dataclass
 from Options import (
     Choice,
     DeathLink,
@@ -8,8 +8,10 @@ from Options import (
     PerGameCommonOptions,
     Range,
     StartInventoryPool,
+    Visibility,
 )
 
+from .Items import PROGRESSIVE_ITEMS, STANDARD_PICKUPS
 from .TrickOptions import TrickOptions
 
 
@@ -184,32 +186,96 @@ class EnableRandomHints(DefaultOnToggle):
     display_name = "Enable Random Hints"
 
 
+# Replaced by the Pickup Pool's per-item options; kept, hidden, so older YAMLs still work: off means
+# the item is a starting item.
 class ShufflePulseRadar(DefaultOnToggle):
-    """
-    If enabled, Pulse Radar is shuffled into the item pool.
-    If disabled it is given as a starting item (Pulse Radar is mostly cosmetic).
-    """
+    """Old option: off makes Pulse Radar a starting item. Use Pulse Radar's Pickup Pool option instead."""
     display_name = "Shuffle Pulse Radar"
+    visibility = Visibility.none
 
 
 class ShufflePhantomCloak(DefaultOnToggle):
-    """
-    If enabled, Phantom Cloak is shuffled into the item pool.
-    If disabled it is given as a starting item.
-    """
+    """Old option: off makes Phantom Cloak a starting item. Use Phantom Cloak's Pickup Pool option instead."""
     display_name = "Shuffle Phantom Cloak"
+    visibility = Visibility.none
 
 
 class ShuffleScrewAttack(DefaultOnToggle):
-    """
-    If enabled, Screw Attack is shuffled into the item pool.
-    If disabled it is given as a starting item.
-    """
+    """Old option: off makes Screw Attack a starting item. Use Screw Attack's Pickup Pool option instead."""
     display_name = "Shuffle Screw Attack"
+    visibility = Visibility.none
+
+
+class MinimumRandomStartingPickups(Range):
+    """
+    Samus starts with at least this many random upgrades, from those set to Shuffled, as in Randovania.
+    """
+    display_name = "Minimum Random Starting Pickups"
+    range_start = 0
+    range_end = 10
+    default = 0
+
+
+class MaximumRandomStartingPickups(Range):
+    """
+    Samus starts with at most this many random upgrades (at least the minimum).
+    """
+    display_name = "Maximum Random Starting Pickups"
+    range_start = 0
+    range_end = 10
+    default = 0
+
+
+class _Progressive(Toggle):
+    """Base for the progressive item options."""
+
+
+def _progressive_option(class_name: str, item: str, members: list) -> type:
+    chain = " -> ".join(members)
+    cls = type(class_name, (_Progressive,), {
+        "__doc__": f"Replaces {', '.join(members)} with {len(members)} {item}s, which give {chain} in "
+                   f"that order, as in Randovania. Each copy follows the Pickup Pool option of the item it "
+                   f"replaces (the first copy {members[0]}'s, and so on).",
+        "display_name": item, "__module__": __name__, "__qualname__": class_name})
+    globals()[class_name] = cls
+    return cls
+
+
+# Option name -> (progressive item, the option class).
+PROGRESSIVE_OPTIONS = {
+    f"{'_'.join(item.lower().split())}": (item, _progressive_option(item.replace(" ", ""), item, members))
+    for item, members in PROGRESSIVE_ITEMS.items()
+}
+
+
+class PickupState(Choice):
+    """Base for the per-item Pickup Pool options."""
+    option_shuffled = 0
+    option_starting = 1
+    option_vanilla = 2
+    option_excluded = 3
+    default = 0
+
+
+def _pickup_option(item: str) -> type:
+    class_name = "Pickup" + item.replace(" ", "").replace(".", "")
+    cls = type(class_name, (PickupState,), {
+        "__doc__": f"Where {item} goes, as in Randovania: Shuffled (anywhere in the multiworld), Starting "
+                   f"(Samus starts with it), Vanilla (where the original game has it, in your world) or "
+                   f"Excluded (left out of the game; pickups only it reaches only ever hold filler).",
+        "display_name": item, "__module__": __name__, "__qualname__": class_name})
+    globals()[class_name] = cls    # Archipelago finds option classes by name when unpickling
+    return cls
+
+
+# Option name (pickup_charge_beam, ...) -> item, for each upgrade the Pickup Pool places.
+PICKUP_OPTIONS = {f"pickup_{'_'.join(item.lower().split())}": item for item in STANDARD_PICKUPS}
+PickupOptions = make_dataclass("PickupOptions", [(name, _pickup_option(item)) for name, item in PICKUP_OPTIONS.items()]
+                               + [(name, cls) for name, (_, cls) in PROGRESSIVE_OPTIONS.items()])
 
 
 @dataclass
-class MetroidDreadOptions(PerGameCommonOptions, TrickOptions):   # TrickOptions: one option per trick
+class MetroidDreadOptions(PerGameCommonOptions, TrickOptions, PickupOptions):   # one option per trick / upgrade
     start_inventory_from_pool: StartInventoryPool
     death_link: DeathLink
     starting_missiles: StartingMissiles
@@ -231,6 +297,8 @@ class MetroidDreadOptions(PerGameCommonOptions, TrickOptions):   # TrickOptions:
     shuffle_pulse_radar: ShufflePulseRadar
     shuffle_phantom_cloak: ShufflePhantomCloak
     shuffle_screw_attack: ShuffleScrewAttack
+    minimum_random_starting_pickups: MinimumRandomStartingPickups
+    maximum_random_starting_pickups: MaximumRandomStartingPickups
 
 
 # The categories of Randovania's preset editor, used by Archipelago's options page and
@@ -240,7 +308,9 @@ dread_option_groups = [
     OptionGroup("Generation", [AllowHighlyDangerousLogic, DamageStrictness, MajorMinorSplit]),
     OptionGroup("Hints", [EnableRandomHints]),
     OptionGroup("Goal", [RequiredDNACount, PreferEMMI, PreferMajorBosses]),
-    OptionGroup("Pickup Pool", [StartingMissiles, ShufflePulseRadar, ShufflePhantomCloak, ShuffleScrewAttack]),
+    OptionGroup("Pickup Pool", [StartingMissiles, MinimumRandomStartingPickups, MaximumRandomStartingPickups]
+                + [cls for _, cls in PROGRESSIVE_OPTIONS.values()] + [field.type for field in fields(PickupOptions)
+                                                                      if field.name.startswith("pickup_")]),
     OptionGroup("Energy", [ImmediateEnergyParts, EnergyPerTank, ConstantHeatDamage, HeatDamagePerSecond,
                            ConstantColdDamage, ColdDamagePerSecond, ConstantLavaDamage, LavaDamagePerSecond]),
     OptionGroup("Other", [DeathLink]),

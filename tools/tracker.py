@@ -95,6 +95,11 @@ class TrackerState:
         self.names = {ap_id: name for name, ap_id in LOCATION_TABLE.items()}
         self.all_locations = [ap_id for ap_id in all_locations if ap_id in self.names]
         self.reachable = logic.reachable(self.items) if logic else set()
+        # For display, progressive items count as the upgrades they've given so far.
+        from worlds.metroid_dread.Items import PROGRESSIVE_ITEMS
+        for progressive, members in PROGRESSIVE_ITEMS.items():
+            for member in members[:self.items.pop(progressive, 0)]:
+                self.items[member] += 1
 
     def has(self, item: str) -> bool:
         return self.items[item] > 0

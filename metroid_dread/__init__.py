@@ -6,21 +6,23 @@ from BaseClasses import CollectionState, ItemClassification, Location, LocationP
 from Options import OptionError
 
 from worlds.AutoWorld import WebWorld, World
-from Fill import FillError, fill_restrictive
 
 from .Items import (
+    EXPANSION_COUNTS,
     FILLER_ITEM_NAME,
     ITEM_TABLE,
     LOGICAL_MISSILE_TANKS,
     MAJOR_ITEMS,
+    PROGRESSIVE_ITEMS,
     STARTING_ITEMS,
+    VANILLA_LOCATIONS,
     DreadItem,
 )
 from .Container import PATCH_FILE_ENDING, MetroidDreadContainer
 from .Hints import dna_hints, navigation_hints
 from .Locations import LOCATION_TABLE, DREAD_LOCATION_BASE, preferred_dna_locations
 from .Logic import completion_rule, create_regions, load_logic
-from .Options import MetroidDreadOptions, dread_option_groups
+from .Options import PICKUP_OPTIONS, PROGRESSIVE_OPTIONS, MetroidDreadOptions, dread_option_groups
 from .Presets import dread_options_presets
 from .TrickOptions import TRICK_OPTIONS
 
@@ -91,35 +93,94 @@ class MetroidDreadWorld(World):
                 f"Prefer Major Bosses options leave only {len(spots)} locations for them. Require fewer, turn on "
                 "the other preference, or turn both off to shuffle DNA anywhere.")
 
-        always_starting = set(STARTING_ITEMS)
+        plan = self._pickup_plan()
+        for location in plan["vanilla"]:
+            if location in self.options.exclude_locations.value:
+                raise OptionError(f"Metroid Dread: {self.player_name} set {plan['vanilla'][location]} to Vanilla, "
+                                  f"but its location ({location}) to no progression.")
+        # Random starting pickups, as Randovania's: from the upgrades in the pool.
+        low = self.options.minimum_random_starting_pickups.value
+        high = max(low, self.options.maximum_random_starting_pickups.value)
+        count = min(self.random.randint(low, high), len(plan["pool"]))
+        for item in self.random.sample(plan["pool"], count):
+            plan["pool"].remove(item)
+            plan["starting"].append(item)
 
-        # Options can downgrade Pulse Radar / Phantom Cloak / Screw Attack to
-        # starting items if the player opts not to shuffle them.
-        if not self.options.shuffle_pulse_radar:
-            always_starting.add("Pulse Radar")
-        if not self.options.shuffle_phantom_cloak:
-            always_starting.add("Phantom Cloak")
-        if not self.options.shuffle_screw_attack:
-            always_starting.add("Screw Attack")
-
-        for item_name in always_starting:
+        for item_name in sorted(STARTING_ITEMS) + plan["starting"]:
             self.multiworld.push_precollected(self.create_item(item_name))
 
     def create_item(self, name: str) -> DreadItem:
         data = ITEM_TABLE[name]
         return DreadItem(name, data.classification, data.code, self.player)
 
+    def _pickup_plan(self) -> Dict[str, Any]:
+        """
+        Where each upgrade goes, from the Pickup Pool options: "pool" (item names to shuffle), "starting",
+        "vanilla" (location -> item) and "excluded" (upgrades left out). With a progressive option,
+        each of its upgrades becomes one copy of the progressive item. Depends only on the options
+        (the tracker rebuilds it from slot data); generate_early adds the random starting pickups.
+        """
+        if getattr(self, "_plan", None) is not None:
+            return self._plan
+        given_as = {member: progressive for option, (progressive, _) in PROGRESSIVE_OPTIONS.items()
+                    if getattr(self.options, option) for member in PROGRESSIVE_ITEMS[progressive]}
+        # The old shuffle toggles, off: a starting item (unless its own option says otherwise).
+        legacy = {"Pulse Radar": self.options.shuffle_pulse_radar, "Phantom Cloak": self.options.shuffle_phantom_cloak,
+                  "Screw Attack": self.options.shuffle_screw_attack}
+        plan: Dict[str, Any] = {"pool": [], "starting": [], "vanilla": {}, "excluded": []}
+        for option, item in PICKUP_OPTIONS.items():
+            state = getattr(self.options, option).current_key
+            if state == "shuffled" and item in legacy and not legacy[item]:
+                state = "starting"
+            given = given_as.get(item, item)
+            if state == "shuffled":
+                plan["pool"].append(given)
+            elif state == "starting":
+                plan["starting"].append(given)
+            elif state == "vanilla":
+                plan["vanilla"][VANILLA_LOCATIONS[item]] = given
+            else:
+                plan["excluded"].append(item)
+        self._plan = plan
+        return plan
+
+    @property
+    def excluded_upgrades(self) -> List[str]:
+        return self._pickup_plan()["excluded"]
+
+    def progressive_tiers(self) -> Dict[str, tuple]:
+        """Upgrades given by an enabled progressive item: name -> (progressive item, how many give it)."""
+        return {member: (progressive, tier) for option, (progressive, _) in PROGRESSIVE_OPTIONS.items()
+                if getattr(self.options, option)
+                for tier, member in enumerate(PROGRESSIVE_ITEMS[progressive], 1)}
+
+    def obtainable_items(self) -> Dict[str, int]:
+        """Every item the logic can count on for this player: upgrades as planned, expansions, DNA."""
+        plan = self._pickup_plan()
+        counts: Dict[str, int] = {**dict.fromkeys(STARTING_ITEMS, 1), **EXPANSION_COUNTS,
+                                  FILLER_ITEM_NAME: LOGICAL_MISSILE_TANKS}
+        counts.update({f"Metroid DNA {i}": 1 for i in range(1, self.options.required_dna_count.value + 1)})
+        for item in plan["pool"] + plan["starting"] + list(plan["vanilla"].values()):
+            counts[item] = counts.get(item, 0) + 1
+        return counts
+
     def _dna_locations(self) -> "List[str] | None":
         """Where DNA is placed with the Goal options, or None to shuffle it anywhere."""
         if not (self.options.prefer_emmi or self.options.prefer_major_bosses):
             return None
-        # Locations set to Shuffled (no progression) can't hold DNA.
-        excluded = self.options.exclude_locations.value
+        # Locations set to Shuffled (no progression), or holding a Vanilla upgrade, can't hold DNA.
+        taken = set(self.options.exclude_locations.value) | set(self._pickup_plan()["vanilla"])
         return [name for name in preferred_dna_locations(bool(self.options.prefer_emmi),
                                                          bool(self.options.prefer_major_bosses))
-                if name not in excluded]
+                if name not in taken]
 
     def create_items(self) -> None:
+        for location, item in self._pickup_plan()["vanilla"].items():
+            target = self.get_location(location)
+            if target.progress_type == LocationProgressType.EXCLUDED:   # moved: out of the tricks' reach
+                raise OptionError(f"Metroid Dread: {self.player_name} set {item} to Vanilla, but your trick "
+                                  f"levels can't reach its location ({location}).")
+            target.place_locked_item(self.create_item(item))
         pool = self._build_item_pool()
         spots = self._dna_locations()
         if spots is not None:
@@ -147,6 +208,7 @@ class MetroidDreadWorld(World):
         Like Randovania's Major/Minor Split: this player's major items go to this world's major
         locations, placed here before the main fill (which can't reliably honour such a rule).
         """
+        from Fill import FillError, fill_restrictive   # here: Fill imports the worlds
         major_indices = set(load_logic()["major_pickups"])
         majors = [item for item in self.multiworld.itempool
                   if item.player == self.player and item.name in MAJOR_ITEMS]
@@ -198,9 +260,12 @@ class MetroidDreadWorld(World):
                 fill_restrictive(self.multiworld, base, list(locations), pool, single_player_placement=True,
                                  lock=True, on_place=placed.append, name="Metroid Dread Major/Minor Split")
                 return
-            except FillError:
+            except FillError as error:
                 if attempt == attempts - 1:
-                    raise
+                    raise OptionError(
+                        f"Metroid Dread: {self.player_name}'s Major/Minor Split couldn't place the major items: "
+                        "too few major locations are reachable early with these options (Excluded and Vanilla "
+                        "upgrades take some). Turn the split off, or exclude fewer upgrades.") from error
                 for location in placed:   # undo, and try another order
                     if location.item is not None:
                         location.item.location = None
@@ -221,10 +286,13 @@ class MetroidDreadWorld(World):
             "required_dna_count": self.options.required_dna_count.value,
             "death_link": bool(self.options.death_link.value),
             # The client's tracker needs these: the server doesn't send starting items to the client.
-            "starting_items": sorted(self._get_precollected_names()),
+            "starting_items": sorted(item.name for item in self.multiworld.precollected_items[self.player]),
             # ...and the trick levels, to show what the player can reach. Only the enabled ones.
             **{option: getattr(self.options, option).value for option in TRICK_OPTIONS.values()
                if getattr(self.options, option).value},
+            # ...and the Pickup Pool choices and progressive items (only those changed).
+            **{option: getattr(self.options, option).value
+               for option in list(PICKUP_OPTIONS) + list(PROGRESSIVE_OPTIONS) if getattr(self.options, option).value},
         }
 
     def generate_output(self, output_directory: str) -> None:
@@ -279,7 +347,8 @@ class MetroidDreadWorld(World):
         Construct an item pool that fills every location exactly once.
 
         Vanilla item counts (derived from Randovania pickup_database):
-          - 23 unique major upgrades (excluding starting items)
+          - the 23 upgrades the Pickup Pool options shuffle (as progressive items where chosen;
+            starting, Vanilla and Excluded ones aren't in the pool)
           - 8 Energy Tanks
           - 16 Energy Parts
           - 11 Missile+ Tanks
@@ -288,7 +357,6 @@ class MetroidDreadWorld(World):
             count for logic, the rest are filler
           - Metroid DNA × required_dna_count (replaces an equal number of Missile Tanks)
 
-        Items listed in generate_early() as precollected are excluded from pool.
         """
         precollected = self._get_precollected_names()
         pool: List[DreadItem] = []
@@ -296,41 +364,14 @@ class MetroidDreadWorld(World):
         total_locations = len(LOCATION_TABLE)
         dna_count = self.options.required_dna_count.value
 
-        # ── Fixed-count items ────────────────────────────────────────────────────
-        fixed: Dict[str, int] = {
-            # Major unique upgrades (1 each)
-            "Charge Beam": 1,
-            "Wide Beam": 1,
-            "Plasma Beam": 1,
-            "Wave Beam": 1,
-            "Diffusion Beam": 1,
-            "Grapple Beam": 1,
-            "Super Missile": 1,
-            "Ice Missile": 1,
-            "Storm Missile": 1,
-            "Flash Shift": 1,
-            "Varia Suit": 1,
-            "Gravity Suit": 1,
-            "Morph Ball": 1,
-            "Bomb": 1,
-            "Cross Bomb": 1,
-            "Power Bomb": 1,
-            "Spider Magnet": 1,
-            "Speed Booster": 1,
-            "Spin Boost": 1,
-            "Space Jump": 1,
-            "Screw Attack": 1,
-            "Phantom Cloak": 1,
-            "Pulse Radar": 1,
-            # Expansions (vanilla counts)
-            "Energy Tank": 8,
-            "Energy Part": 16,
-            "Missile+ Tank": 11,
-            "Power Bomb Tank": 13,
-        }
+        # ── Upgrades, as the Pickup Pool options place them ─────────────────────
+        for name in self._pickup_plan()["pool"]:
+            pool.append(self.create_item(name))
+        vanilla = len(self._pickup_plan()["vanilla"])   # locked in create_items: they take a location each
 
-        # Remove items already precollected (e.g., Pulse Radar when option off)
-        for name, count in fixed.items():
+        # ── Expansions ───────────────────────────────────────────────────────────
+        # Leave out expansions already precollected (start_inventory)
+        for name, count in EXPANSION_COUNTS.items():
             if name in precollected:
                 count = 0
             for _ in range(count):
@@ -342,7 +383,7 @@ class MetroidDreadWorld(World):
 
         # ── Fill remaining slots with Missile Tanks ──────────────────────────────
         # DNA placed at preferred locations (create_items) still fills a location.
-        remaining = total_locations - len(pool)
+        remaining = total_locations - vanilla - len(pool)
         if remaining < 0:
             raise RuntimeError(
                 f"Metroid Dread: item pool ({len(pool)}) exceeds "

@@ -28,8 +28,9 @@ On the client's **Options** tab, enter your player name, choose your options, an
 The options are grouped into categories like Randovania's preset editor.
 Like Randovania, each pickup can be **Shuffled** or **Shuffled (no progression)**, which only ever holds
 filler: handy for keeping a skip safe.
-The **Preset** menu fills everything in at once: **Everything shuffled** (the defaults) or
-**Prototype E.M.M.I. Skip**, which keeps the two pickups by the Prototype E.M.M.I. free of anything important.
+The **Preset** menu fills everything in at once: **Everything shuffled** (the defaults),
+**Prototype E.M.M.I. Skip**, which keeps the two pickups by the Prototype E.M.M.I. free of anything important, or
+**Randovania Starter**, Randovania's own starter settings.
 Changing an option marks the preset **(modified)**. **Manage preset** saves your options as your own preset
 (name and describe it under **Preset Info**), saves changes to it, or deletes it. To share a preset, use
 **Copy as text** and paste the line to a friend, who uses **Paste a shared preset**; or **Export to file** and

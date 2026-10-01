@@ -14,10 +14,21 @@ dread_options_presets: Dict[str, Dict[str, Any]] = {
             "Artaria - Melee Tutorial Room - Pickup (Missile Tank 2)",
         ],
     },
+    # Randovania's own Starter Preset for Metroid Dread, as far as these options go.
+    "Randovania Starter": {
+        "required_dna_count": 3,
+        "pickup_pulse_radar": "starting",
+        "progressive_charge_beam": True,
+        "progressive_suit": True,
+        "progressive_bomb": True,
+        "progressive_spin": True,
+    },
 }
 
 # Shown on the client's Preset Info page. (Archipelago's presets hold only option values.)
 dread_preset_descriptions: Dict[str, str] = {
+    "Randovania Starter": "Randovania's Starter Preset: 3 Metroid DNA at E.M.M.I. and bosses, Pulse Radar to "
+                          "start with, and progressive Charge Beam, suits, bombs and Spin Boost.",
     "Prototype E.M.M.I. Skip": "Every pickup shuffled, except that the two Missile Tanks beside the "
                                "Prototype E.M.M.I. only hold filler, so skipping it never costs progression.",
 }

@@ -22,8 +22,9 @@ import pkgutil
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from BaseClasses import CollectionState, ItemClassification, LocationProgressType, Region
+from Options import OptionError
 
-from .Items import ITEM_TABLE, DreadItem
+from .Items import DreadItem
 from .Locations import DREAD_LOCATION_BASE, LOCATION_TABLE, DreadLocation
 from .Options import ENVIRONMENT_DAMAGE_OPTIONS, LOGIC_DAMAGE_PER_SECOND, DamageStrictness
 from .TrickOptions import TRICK_OPTIONS
@@ -81,6 +82,8 @@ class _RuleBuilder:
             damage_type: (getattr(world.options, per_second).value / LOGIC_DAMAGE_PER_SECOND
                           if getattr(world.options, constant).value else None)
             for damage_type, (constant, per_second) in ENVIRONMENT_DAMAGE_OPTIONS.items()}
+        # Upgrades given by a progressive item: name -> (progressive item, how many give it).
+        self.tiers: dict[str, tuple[str, int]] = world.progressive_tiers()
         self.dna_required = world.options.required_dna_count.value
         self.damage_reductions = damage_reductions
         # The player's level for each trick (Randovania short name -> 0..5).
@@ -108,7 +111,7 @@ class _RuleBuilder:
         total = 0.0
         for damage_type, amount in damage:
             multipliers = [m for item, m in self.damage_reductions.get(damage_type, {}).items()
-                           if state.has(item, self.player)]
+                           if self.owns(state, item)]
             multiplier = min(multipliers) if multipliers else 1.0
             scale = self.damage_scale.get(damage_type, 1.0)
             if scale is None:
@@ -118,9 +121,16 @@ class _RuleBuilder:
             total += amount * multiplier * scale
         return total * self.damage_strictness
 
+    def owns(self, state: CollectionState, item: str) -> bool:
+        if item in self.tiers:
+            progressive, tier = self.tiers[item]
+            return state.count(progressive, self.player) >= tier
+        return state.has(item, self.player)
+
     def alternative(self, alt: dict[str, Any]) -> Rule:
         p = self.player
-        has = tuple(alt.get("has", ()))
+        has = tuple(name for name in alt.get("has", ()) if name not in self.tiers)
+        tiers = tuple(self.tiers[name] for name in alt.get("has", ()) if name in self.tiers)
         minimum = tuple(alt.get("min", {}).items())
         damage = tuple(alt.get("damage", {}).items())
         dna = self.dna_required if alt.get("dna") else 0
@@ -128,6 +138,9 @@ class _RuleBuilder:
         def rule(state: CollectionState) -> bool:
             if has and not state.has_all(has, p):
                 return False
+            for progressive, tier in tiers:
+                if state.count(progressive, p) < tier:
+                    return False
             for key, amount in minimum:
                 if self.quantity(state, key) < amount:
                     return False
@@ -205,18 +218,36 @@ def create_regions(world: "MetroidDreadWorld") -> None:
 def _settle_unreachable(world: "MetroidDreadWorld", regions: list[Region], logic: dict[str, Any]) -> None:
     """
     Archipelago needs every location reachable once the player has everything.
-    With the player's trick levels, some may not be:
+    With the player's trick levels and Excluded upgrades, some may not be:
       * pickups only reachable with tricks: moved next to their room (exported
         per pickup) and excluded, so they only ever hold filler;
-      * events only reachable with tricks: left out, since nothing can use them.
-    Every other pickup is reachable without tricks.
+      * pickups only an Excluded upgrade reaches: likewise, moved to the start;
+      * events that can't be reached: left out, since nothing can use them.
     """
     player = world.player
     state = CollectionState(world.multiworld)
-    for name, data in ITEM_TABLE.items():
-        state.prog_items[player][name] = data.max_capacity
+    # Vanilla upgrades only count once their own location is reached.
+    vanilla = dict(world._pickup_plan()["vanilla"])
+    for name, count in world.obtainable_items().items():
+        state.prog_items[player][name] = count
+    for item in vanilla.values():
+        state.prog_items[player][item] -= 1
     events = [loc for region in regions for loc in region.locations if loc.address is None]
-    state.sweep_for_advancements(locations=events)
+    by_name = {loc.name: loc for region in regions for loc in region.locations}
+    while True:
+        state.sweep_for_advancements(locations=events)
+        reached = [location for location in vanilla if by_name[location].can_reach(state)]
+        if not reached:
+            break
+        for location in reached:
+            state.prog_items[player][vanilla.pop(location)] += 1
+        state.stale[player] = True            # set directly, so reachability must be recomputed
+    for location, item in vanilla.items():
+        raise OptionError(f"Metroid Dread: {world.player_name} set {item} to Vanilla, but its location ({location}) "
+                          "can't be reached: it needs an Excluded upgrade, or tricks you haven't enabled.")
+    if not state.has(logic["victory_item"], player):
+        raise OptionError(f"Metroid Dread: {world.player_name} can't finish the game: an Excluded upgrade "
+                          f"({', '.join(world.excluded_upgrades) or 'none'}) is needed to reach Raven Beak.")
 
     fallback = {t["index"]: t["region"] for t in logic["trick_only_pickups"]}
     for region in regions:
@@ -227,8 +258,9 @@ def _settle_unreachable(world: "MetroidDreadWorld", regions: list[Region], logic
             if location.address is None:
                 continue                      # an event the player's tricks can't reach
             index = location.address - DREAD_LOCATION_BASE
-            assert index in fallback, f"{location.name} is unreachable without being trick-only"
-            target = regions[fallback[index]]
+            target = regions[fallback.get(index, logic["start_region"])]
+            if not target.can_reach(state):   # the exported room needs an Excluded upgrade
+                target = regions[logic["start_region"]]
             moved = DreadLocation(player, location.name, location.address, target)
             moved.progress_type = LocationProgressType.EXCLUDED
             target.locations.append(moved)

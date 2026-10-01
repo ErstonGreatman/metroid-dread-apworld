@@ -33,7 +33,7 @@ from kivymd.uix.textfield import MDTextField
 import Utils
 from CommonClient import logger
 from kvui import ConnectBarTextInput
-from Options import Choice, Option, Range, Toggle
+from Options import Choice, Option, Range, Toggle, Visibility
 from ui_common import scrolling
 
 GAME = "Metroid Dread"
@@ -55,8 +55,9 @@ def dread_options() -> Dict[str, Type[Option]]:
     from worlds.metroid_dread import Options as dread, TrickOptions as tricks
     # type_hints resolves the annotations, which Archipelago's Options module leaves as strings.
     options = {name: option for name, option in dread.MetroidDreadOptions.type_hints.items()
-               if (issubclass(option, (Range, Toggle, Choice))
-                   and option.__module__ in (dread.__name__, tricks.__name__)) or name == "death_link"}
+               if ((issubclass(option, (Range, Toggle, Choice))
+                    and option.__module__ in (dread.__name__, tricks.__name__)) or name == "death_link")
+               and option.visibility != Visibility.none}   # hidden: old options kept for old YAMLs
     if "death_link" in options:
         options["death_link"] = options.pop("death_link")   # after the Dread options
     return options
@@ -73,7 +74,18 @@ SECTIONS = {
 CATEGORIES = [category for categories in SECTIONS.values() for category in categories]
 # Headings within a category, before the option they name, like Randovania's Energy page.
 SUBHEADINGS = {"immediate_energy_parts": "Energy Part", "energy_per_tank": "Energy Tank",
-               "constant_heat_damage": "Environmental Damage"}
+               "constant_heat_damage": "Environmental Damage",
+               "minimum_random_starting_pickups": "Random Starting Pickups",
+               "progressive_beam": "Progressive Items", "pickup_charge_beam": "Upgrades"}
+# Groups of like options that share one note under their heading instead of a description each.
+SUBHEADING_NOTES = {
+    "Progressive Items": "Each replaces its upgrades with copies that give them in order, as in Randovania. "
+                         "Each copy goes where the Upgrades setting of the item it replaces says.",
+    "Upgrades": "Shuffled: anywhere in the multiworld. Starting: Samus starts with it. Vanilla: where the "
+                "original game has it, in your world. Excluded: left out of the game; pickups only it reaches "
+                "only ever hold filler.",
+}
+COMPACT_PREFIXES = ("pickup_", "progressive_")
 
 
 def category_options(category: str) -> List[str]:
@@ -208,9 +220,13 @@ class OptionsTab(MDBoxLayout):
                     if name in SUBHEADINGS:
                         form.add_widget(_label(f"[b]{SUBHEADINGS[name]}[/b]", markup=True,
                                                padding=(0, dp(8) if len(form.children) > 1 else 0, 0, dp(4))))
+                        if SUBHEADINGS[name] in SUBHEADING_NOTES:
+                            form.add_widget(_label(SUBHEADING_NOTES[SUBHEADINGS[name]], theme_text_color="Secondary",
+                                                   padding=(0, 0, 0, dp(6))))
                     form.add_widget(self._option_row(name, option, saved_values.get(name, option.default)))
-                    form.add_widget(_label(_description(option), theme_text_color="Secondary",
-                                           padding=(dp(172), 0, 0, dp(8))))
+                    if not name.startswith(COMPACT_PREFIXES):
+                        form.add_widget(_label(_description(option), theme_text_color="Secondary",
+                                               padding=(dp(172), 0, 0, dp(8))))
             self.categories[category] = scrolling(form)
 
         body = MDBoxLayout(orientation="horizontal", spacing=dp(16))

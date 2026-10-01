@@ -107,6 +107,18 @@ def _load_pickup_data() -> dict[int, dict]:
     return {int(k): v for k, v in raw.items()}
 
 
+# Each progressive item gives these, in order. Must match metroid_dread/Items.py's PROGRESSIVE_ITEMS
+# (the patcher also runs without the world installed).
+_PROGRESSIVE_ITEMS: dict[str, list[str]] = {
+    "Progressive Beam":        ["Wide Beam", "Plasma Beam", "Wave Beam"],
+    "Progressive Charge Beam": ["Charge Beam", "Diffusion Beam"],
+    "Progressive Missile":     ["Super Missile", "Ice Missile"],
+    "Progressive Suit":        ["Varia Suit", "Gravity Suit"],
+    "Progressive Bomb":        ["Bomb", "Cross Bomb"],
+    "Progressive Spin":        ["Spin Boost", "Space Jump"],
+}
+
+
 def _build_starting_items(patch: dict) -> dict[str, int]:
     slot_data = patch["slot_data"]
     starting: dict[str, int] = {}
@@ -114,8 +126,12 @@ def _build_starting_items(patch: dict) -> dict[str, int]:
     # The Missiles item always gives the configured starting count
     starting["ITEM_WEAPON_MISSILE_MAX"] = slot_data["starting_missiles"]
 
-    # Precollected items (e.g. Pulse Radar when shuffle is off)
-    for item_name in patch.get("precollected_item_names", []):
+    # Precollected items (starting upgrades); progressive copies give their items in order.
+    names = list(patch.get("precollected_item_names", []))
+    for progressive, members in _PROGRESSIVE_ITEMS.items():
+        count = names.count(progressive)
+        names = [name for name in names if name != progressive] + members[:count]
+    for item_name in names:
         if item_name == "Missiles":
             continue  # already handled above
         ids = _STARTING_ITEM_IDS.get(item_name, {})

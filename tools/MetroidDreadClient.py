@@ -203,7 +203,19 @@ _SCENARIO_NAMES = {
 # Lua helpers
 # ---------------------------------------------------------------------------
 
-def _make_progression_lua(resources: List[Tuple[str, int]]) -> str:
+def _progression_stages(item_name: str) -> Optional[List[List[Tuple[str, int]]]]:
+    """
+    The stages RL.ReceivePickup gives for an item: one, or for a progressive item one per upgrade
+    in order (the game grants the first stage whose first item Samus lacks).
+    """
+    from worlds.metroid_dread.Items import PROGRESSIVE_ITEMS
+    if item_name in PROGRESSIVE_ITEMS:
+        return [ITEM_PROGRESSION[member] for member in PROGRESSIVE_ITEMS[item_name]]
+    resources = ITEM_PROGRESSION.get(item_name)
+    return [resources] if resources else None
+
+
+def _make_progression_lua(stages: List[List[Tuple[str, int]]]) -> str:
     """
     Build the Lua table string passed as progression_string to RL.ReceivePickup.
 
@@ -211,25 +223,21 @@ def _make_progression_lua(resources: List[Tuple[str, int]]) -> str:
     Then calls: RandomizerPowerup.OnPickedUp(nil, progression)
 
     The structure mirrors lua_convert([[{item_id:..., quantity:...}]], wrap_strings=True):
-    outer table (conditions) containing one inner table (resources per condition).
+    an outer table of stages, each a table of resources: {{{item_id='X',quantity=N}}} for one stage.
     """
-    resource_entries = ",".join(
-        f"{{item_id='{item_id}',quantity={qty}}}"
-        for item_id, qty in resources
-    )
-    # resource_entries: {item_id='X',quantity=N}  (already has one pair of braces)
-    # Target structure: {{{item_id='X',quantity=N}}} = conditions list > resources list > resource dict
-    return "{{" + resource_entries + "}}"
+    return "{" + ",".join(
+        "{" + ",".join(f"{{item_id='{item_id}',quantity={qty}}}" for item_id, qty in stage) + "}"
+        for stage in stages) + "}"
 
 
 def _make_receive_pickup_lua(
     message: str,
-    resources: List[Tuple[str, int]],
+    stages: List[List[Tuple[str, int]]],
     received_index: int,
     inventory_index: int,
 ) -> str:
     """Build the RL.ReceivePickup(…) Lua call string."""
-    progression = _make_progression_lua(resources)
+    progression = _make_progression_lua(stages)
     # progression is passed as a string arg so the game can loadstring() it
     return (
         f"RL.ReceivePickup({_lua_string(message)},RandomizerPowerup,"
@@ -510,7 +518,7 @@ class DreadGameInterface:
         self,
         item_name: str,
         sender_name: Optional[str],
-        resources: List[Tuple[str, int]],
+        stages: List[List[Tuple[str, int]]],
         received_index: int,
         inventory_index: int,
     ) -> None:
@@ -519,7 +527,7 @@ class DreadGameInterface:
             message = ""        # the pickup already showed Dread's message; deliver silently
         else:
             message = f"Received {item_name} from {sender_name}."
-        lua = _make_receive_pickup_lua(message, resources, received_index, inventory_index)
+        lua = _make_receive_pickup_lua(message, stages, received_index, inventory_index)
         self.logger.debug("Sending pickup %d: %s", received_index, message)
         await self._run_lua(lua)
 
@@ -871,15 +879,15 @@ class MetroidDreadContext(CommonContext):
             network_item = self.items_received[num_received]
             item_name = self.item_names.lookup_in_game(network_item.item)
             sender_name = self.player_names.get(network_item.player, f"Player{network_item.player}")
-            resources = ITEM_PROGRESSION.get(item_name)
+            stages = _progression_stages(item_name)
 
-            unknown = resources is None
+            unknown = stages is None
             if unknown:
                 # Deliver a harmless placeholder rather than stalling every later
                 # item behind this one; the game still counts it as received.
                 logger.warning("No Metroid Dread item defined for %r (id=%d); delivering a placeholder",
                                item_name, network_item.item)
-                resources = [("ITEM_NONE", 0)]
+                stages = [[("ITEM_NONE", 0)]]
 
             if num_received != self.last_offered_item:   # the same item is re-offered until the game confirms
                 self.last_offered_item = num_received
@@ -891,7 +899,7 @@ class MetroidDreadContext(CommonContext):
                     # Our own item: the pickup already showed its message, so deliver
                     # silently. Placeholders always get a popup so the player knows.
                     sender_name=None if network_item.player == self.slot and not unknown else sender_name,
-                    resources=resources,
+                    stages=stages,
                     received_index=num_received,
                     inventory_index=self.inventory_index,
                 )
