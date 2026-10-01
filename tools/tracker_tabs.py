@@ -15,10 +15,10 @@ from kivymd.uix.boxlayout import MDBoxLayout
 from kivymd.uix.button import MDButton, MDButtonText
 from kivymd.uix.gridlayout import MDGridLayout
 from kivymd.uix.label import MDLabel
-from kivy.uix.scrollview import ScrollView
 from kivymd.uix.selectioncontrol import MDSwitch
 
 from tracker import EXPANSIONS, UPGRADE_GROUPS, TrackerState
+from ui_common import scrolling
 
 if TYPE_CHECKING:
     from MetroidDreadClient import MetroidDreadContext
@@ -40,12 +40,6 @@ def _heading(text: str) -> MDLabel:
 
 def _dim(text: str) -> str:
     return f"[color={DIM}]{text}[/color]"
-
-
-def _scrolling(content: MDBoxLayout) -> ScrollView:
-    scroll = ScrollView(do_scroll_x=False)
-    scroll.add_widget(content)
-    return scroll
 
 
 def dread_text_to_markup(text: str) -> str:
@@ -79,7 +73,7 @@ class _TrackerTab(MDBoxLayout):
         self.header.add_widget(self.summary)
         self.add_widget(self.header)
         self.content = MDBoxLayout(orientation="vertical", spacing=dp(2), adaptive_height=True)
-        self.add_widget(_scrolling(self.content))
+        self.add_widget(scrolling(self.content))
 
     def refresh(self, state: Optional[TrackerState]) -> None:
         raise NotImplementedError

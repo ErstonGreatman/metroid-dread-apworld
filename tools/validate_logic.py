@@ -152,7 +152,7 @@ def main() -> None:
     from worlds.metroid_dread.Items import ITEM_TABLE, LOGICAL_MISSILE_TANKS
     from worlds.metroid_dread.Locations import DREAD_LOCATION_BASE, LOCATION_TABLE
     from worlds.metroid_dread.Logic import load_logic
-    from worlds.metroid_dread.Tricks import TRICK_OPTIONS
+    from worlds.metroid_dread.TrickOptions import TRICK_OPTIONS
 
     rdv = RandovaniaSide(args.randovania, LOGICAL_MISSILE_TANKS)
     by_index = {ap_id - DREAD_LOCATION_BASE: name for name, ap_id in LOCATION_TABLE.items()}

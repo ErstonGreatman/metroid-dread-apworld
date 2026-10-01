@@ -21,7 +21,7 @@ from BaseClasses import CollectionState, ItemClassification, LocationProgressTyp
 
 from .Items import ITEM_TABLE, DreadItem
 from .Locations import DREAD_LOCATION_BASE, LOCATION_TABLE, DreadLocation
-from .Tricks import TRICK_OPTIONS
+from .TrickOptions import TRICK_OPTIONS
 
 if TYPE_CHECKING:
     from . import MetroidDreadWorld

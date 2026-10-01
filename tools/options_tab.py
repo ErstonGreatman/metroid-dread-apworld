@@ -13,6 +13,7 @@ import yaml
 from kivy.clock import Clock
 from kivy.metrics import dp
 from kivy.uix.widget import Widget
+from kivymd.app import MDApp
 from kivymd.uix.boxlayout import MDBoxLayout
 from kivymd.uix.button import MDButton, MDButtonText
 from kivy.uix.behaviors import ButtonBehavior
@@ -25,6 +26,7 @@ import Utils
 from CommonClient import logger
 from kvui import ConnectBarTextInput
 from Options import Option, Range, Toggle
+from ui_common import scrolling
 
 GAME = "Metroid Dread"
 DEFAULT_PRESET = "Everything shuffled (default)"
@@ -48,6 +50,20 @@ def dread_options() -> Dict[str, Type[Option]]:
     return options
 
 
+LOCATION_POOL = "Location Pool"   # the pickup list: Archipelago's exclude_locations, not an option group
+# Randovania's preset-editor categories, in its order. A category shows when it has something in it.
+CATEGORIES = ["Trick Level", "Generation", "Hints", LOCATION_POOL, "Goal", "Pickup Pool", "Energy", "Other"]
+
+
+def category_options(category: str) -> List[str]:
+    """The option names in the world's option group with this name."""
+    from worlds.metroid_dread import MetroidDreadWeb
+    from worlds.metroid_dread.Options import MetroidDreadOptions
+    names = {option: name for name, option in MetroidDreadOptions.type_hints.items()}
+    group = next((g for g in MetroidDreadWeb.option_groups if g.name == category), None)
+    return [names[option] for option in group.options] if group else []
+
+
 def _button(text: str, on_press, width: float = dp(140)) -> MDButton:
     button = MDButton(MDButtonText(text=text), style="filled", size=(width, dp(70)),
                       size_hint_x=None, size_hint_y=None, radius=5, pos_hint={"center_y": 0.5})
@@ -58,6 +74,12 @@ def _button(text: str, on_press, width: float = dp(140)) -> MDButton:
 
 def _label(text: str = "", **kwargs) -> MDLabel:
     return MDLabel(text=text, adaptive_height=True, **kwargs)
+
+
+def _description(option: Type[Option]) -> str:
+    """An option's docstring with each paragraph on one line, so the label can wrap it to fit."""
+    paragraphs = inspect.cleandoc(option.__doc__ or "").split("\n\n")
+    return "\n".join(" ".join(paragraph.split()) for paragraph in paragraphs)
 
 
 class _AreaHeader(ButtonBehavior, MDBoxLayout):
@@ -112,23 +134,63 @@ class OptionsTab(MDBoxLayout):
         preset_row.add_widget(Widget())
         self.add_widget(preset_row)
 
-        self.status = _label(" ")   # an empty label would keep Kivy's default 100px height
+        self.status = _label("Save the YAML and send it to whoever generates the multiworld. They also need the "
+                             "metroid_dread.apworld file installed in their Archipelago.",
+                             theme_text_color="Secondary")
         self.add_widget(self.status)
 
-        form = MDBoxLayout(orientation="vertical", spacing=dp(6), adaptive_height=True)
+        # Categories like Randovania's preset editor: a list on the left, the chosen one's
+        # options on the right. The world's option groups say which option goes where.
         self.inputs: Dict[str, Widget] = {}
-        for name, option in self.options.items():
-            value = saved_values.get(name, option.default)
-            form.add_widget(self._option_row(name, option, value))
-            form.add_widget(_label(inspect.cleandoc(option.__doc__ or ""), theme_text_color="Secondary",
-                                   padding=(dp(172), 0, 0, dp(8))))
-        self._add_pickups(form, set(saved_values.get("exclude_locations", [])))
-        form.add_widget(_label(
-            "Save the YAML and send it to whoever generates the multiworld. They also need the "
-            "metroid_dread.apworld file installed in their Archipelago.", theme_text_color="Secondary"))
-        scroll = ScrollView(do_scroll_x=False)
-        scroll.add_widget(form)
-        self.add_widget(scroll)
+        self.categories: Dict[str, ScrollView] = {}
+        for category in CATEGORIES:
+            # Right padding keeps text clear of the scrollbar.
+            form = MDBoxLayout(orientation="vertical", spacing=dp(6), adaptive_height=True, padding=(0, 0, dp(20), 0))
+            if category == LOCATION_POOL:
+                self._add_pickups(form, set(saved_values.get("exclude_locations", [])))
+            else:
+                names = [name for name in category_options(category) if name in self.options]
+                if not names:
+                    continue                      # nothing in it yet (e.g. Generation, Hints)
+                for name in names:
+                    option = self.options[name]
+                    form.add_widget(self._option_row(name, option, saved_values.get(name, option.default)))
+                    form.add_widget(_label(_description(option), theme_text_color="Secondary",
+                                           padding=(dp(172), 0, 0, dp(8))))
+            self.categories[category] = scrolling(form)
+
+        body = MDBoxLayout(orientation="horizontal", spacing=dp(16))
+        nav = MDBoxLayout(orientation="vertical", spacing=dp(4), size_hint_x=None, width=dp(150))
+        self.category_buttons: Dict[str, MDButton] = {}
+        for category in self.categories:
+            label = MDButtonText(text=category, theme_text_color="Custom")
+            button = MDButton(label, style="text", theme_bg_color="Custom", theme_width="Custom",
+                              size=(dp(150), dp(70)), radius=5, size_hint_x=None, size_hint_y=None)
+            button.height = dp(34)
+            button.label = label
+            button.bind(on_release=lambda _, category=category: self.show_category(category))
+            nav.add_widget(button)
+            self.category_buttons[category] = button
+        nav.add_widget(Widget())
+        body.add_widget(nav)
+        self.category_area = MDBoxLayout()
+        body.add_widget(self.category_area)
+        self.add_widget(body)
+        self.show_category(saved.get("category") if saved.get("category") in self.categories
+                           else next(iter(self.categories)))
+
+    def show_category(self, category: str) -> None:
+        self.category_area.clear_widgets()
+        self.category_area.add_widget(self.categories[category])
+        # The chosen category is highlighted in the theme's colours. (Switching a KivyMD button's
+        # style instead resizes it and leaves its text the colour of its new background.)
+        theme = MDApp.get_running_app().theme_cls
+        for name, button in self.category_buttons.items():
+            chosen = name == category
+            button.md_bg_color = theme.primaryColor if chosen else (0, 0, 0, 0)
+            button.label.text_color = theme.onPrimaryColor if chosen else theme.primaryColor
+        self.current_category = category
+        Utils.persistent_store(_STORAGE, "category", category)
 
     def _option_row(self, name: str, option: Type[Option], value: Any) -> MDBoxLayout:
         row = MDBoxLayout(orientation="horizontal", spacing=dp(12), size_hint_y=None, height=dp(36))
@@ -165,7 +227,6 @@ class OptionsTab(MDBoxLayout):
         # their rows have been built.
         self.no_progression_names: Set[str] = (set(excluded) & set(LOCATION_TABLE)) | self.trick_only
 
-        form.add_widget(_label("[b]Pickups[/b]", markup=True, padding=(0, dp(12), 0, 0)))
         form.add_widget(_label(
             "Shuffled (no progression): the pickup never holds a progression or useful item, for any "
             "player, only filler. Use it to keep a skip safe. Pickups that need tricks are always "

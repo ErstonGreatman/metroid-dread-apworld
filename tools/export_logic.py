@@ -16,7 +16,7 @@ What gets exported
     Nodes joined by trivial connections in both directions are merged into one
     region to keep Archipelago's region count down.
   * The tricks the logic uses, with Randovania's descriptions and the levels
-    each uses; metroid_dread/Tricks.py (one option per trick) is generated from
+    each uses; metroid_dread/TrickOptions.py (one option per trick) is generated from
     them.
   * Every requirement as a list of alternatives (OR); each alternative is an
     AND of items/events ("has"), amounts ("min", e.g. missile ammo), damage to
@@ -366,7 +366,9 @@ def export(randovania_dir: str) -> dict:
 
 
 LEVEL_NAMES = ["disabled", "beginner", "intermediate", "advanced", "expert", "ludicrous"]   # 0..5
-TRICKS_OUT = ROOT / "metroid_dread" / "Tricks.py"
+# The name must end in "options": Archipelago only unpickles option classes from such modules
+# (Utils.RestrictedUnpickler), and the website pickles every player's options.
+TRICKS_OUT = ROOT / "metroid_dread" / "TrickOptions.py"
 
 
 def _option_name(long_name: str) -> str:
@@ -376,7 +378,7 @@ def _option_name(long_name: str) -> str:
 
 
 def write_tricks_module(tricks: list[dict], randovania_version: str) -> None:
-    """Generate metroid_dread/Tricks.py: one Choice option per trick, with the levels it uses."""
+    """Generate metroid_dread/TrickOptions.py: one Choice option per trick, with the levels it uses."""
     lines = [
         '"""',
         "Trick options, one per Randovania trick, each offering Disabled and the levels",

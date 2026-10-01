@@ -17,9 +17,9 @@ from .Container import PATCH_FILE_ENDING, MetroidDreadContainer
 from .Hints import dna_hints, navigation_hints
 from .Locations import LOCATION_TABLE, DREAD_LOCATION_BASE
 from .Logic import completion_rule, create_regions
-from .Options import MetroidDreadOptions
+from .Options import MetroidDreadOptions, dread_option_groups
 from .Presets import dread_options_presets
-from .Tricks import TRICK_OPTIONS
+from .TrickOptions import TRICK_OPTIONS
 
 
 class MetroidDreadWeb(WebWorld):
@@ -34,6 +34,7 @@ class MetroidDreadWeb(WebWorld):
         )
     ]
     options_presets = dread_options_presets
+    option_groups = dread_option_groups
 
 
 class MetroidDreadWorld(World):

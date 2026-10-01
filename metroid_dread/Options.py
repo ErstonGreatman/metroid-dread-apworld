@@ -1,13 +1,14 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from Options import (
     DeathLink,
     DefaultOnToggle,
+    OptionGroup,
     PerGameCommonOptions,
     Range,
     StartInventoryPool,
 )
 
-from .Tricks import TrickOptions
+from .TrickOptions import TrickOptions
 
 
 class StartingMissiles(Range):
@@ -78,3 +79,14 @@ class MetroidDreadOptions(PerGameCommonOptions, TrickOptions):   # TrickOptions:
     shuffle_pulse_radar: ShufflePulseRadar
     shuffle_phantom_cloak: ShufflePhantomCloak
     shuffle_screw_attack: ShuffleScrewAttack
+
+
+# The categories of Randovania's preset editor, used by Archipelago's options page and
+# by the client's Options tab (its sub-tabs, in this order, plus its Location Pool).
+dread_option_groups = [
+    OptionGroup("Trick Level", [field.type for field in fields(TrickOptions)], start_collapsed=True),
+    OptionGroup("Goal", [RequiredDNACount]),
+    OptionGroup("Pickup Pool", [StartingMissiles, ShufflePulseRadar, ShufflePhantomCloak, ShuffleScrewAttack]),
+    OptionGroup("Energy", [EnergyPerTank]),
+    OptionGroup("Other", [DeathLink]),
+]
