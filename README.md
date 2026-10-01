@@ -30,6 +30,10 @@ Like Randovania, each pickup can be **Shuffled** or **Shuffled (no progression)*
 filler: handy for keeping a skip safe.
 The **Preset** menu fills everything in at once: **Everything shuffled** (the defaults) or
 **Prototype E.M.M.I. Skip**, which keeps the two pickups by the Prototype E.M.M.I. free of anything important.
+Changing an option marks the preset **(modified)**. **Manage preset** saves your options as your own preset
+(name and describe it under **Preset Info**), saves changes to it, or deletes it. To share a preset, use
+**Copy as text** and paste the line to a friend, who uses **Paste a shared preset**; or **Export to file** and
+**Import from file** (which also reads a player YAML's options).
 Send the file to whoever is hosting the multiworld.
 
 ### 2. Get your patch file

@@ -15,3 +15,9 @@ dread_options_presets: Dict[str, Dict[str, Any]] = {
         ],
     },
 }
+
+# Shown on the client's Preset Info page. (Archipelago's presets hold only option values.)
+dread_preset_descriptions: Dict[str, str] = {
+    "Prototype E.M.M.I. Skip": "Every pickup shuffled, except that the two Missile Tanks beside the "
+                               "Prototype E.M.M.I. only hold filler, so skipping it never costs progression.",
+}

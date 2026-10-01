@@ -5,12 +5,18 @@ the world's own option classes, so it always matches the world.
 """
 from __future__ import annotations
 
+import base64
+import copy
 import inspect
+import json
 import pathlib
+import re
+import zlib
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Type
 
 import yaml
 from kivy.clock import Clock
+from kivy.core.clipboard import Clipboard
 from kivy.metrics import dp
 from kivy.uix.widget import Widget
 from kivymd.app import MDApp
@@ -22,6 +28,7 @@ from kivymd.uix.menu import MDDropdownMenu
 from kivy.uix.scrollview import ScrollView
 from kivymd.uix.selectioncontrol import MDCheckbox, MDSwitch
 from kivymd.uix.slider import MDSlider, MDSliderHandle
+from kivymd.uix.textfield import MDTextField
 
 import Utils
 from CommonClient import logger
@@ -31,6 +38,10 @@ from ui_common import scrolling
 
 GAME = "Metroid Dread"
 DEFAULT_PRESET = "Everything shuffled (default)"
+DEFAULT_DESCRIPTION = "Every pickup shuffled, no tricks, and every option at its default."
+PRESET_DESCRIPTION = "Preset Description"   # the Preset Info page: name and description
+SHARE_PREFIX = "DreadAP-preset:"   # starts a preset shared as text
+PRESET_FILE = ".dreadpreset"
 MAX_NAME_LENGTH = 16   # Archipelago's limit for slot names
 _STORAGE = "metroid_dread"
 
@@ -58,7 +69,7 @@ LOCATION_POOL = "Location Pool"   # the pickup list: Archipelago's exclude_locat
 SECTIONS = {
     "Randomizer Logic": ["Trick Level", "Generation", "Hints", LOCATION_POOL, "Goal", "Pickup Pool"],
     "Game Modifications": ["Energy", "Other"],
-    "Preset Info": ["Preset Description"],
+    "Preset Info": [PRESET_DESCRIPTION],
 }
 CATEGORIES = [category for categories in SECTIONS.values() for category in categories]
 
@@ -88,6 +99,15 @@ def _description(option: Type[Option]) -> str:
     """An option's docstring with each paragraph on one line, so the label can wrap it to fit."""
     paragraphs = inspect.cleandoc(option.__doc__ or "").split("\n\n")
     return "\n".join(" ".join(paragraph.split()) for paragraph in paragraphs)
+
+
+def _changed_property(widget: Widget) -> str:
+    """The property that holds an option input's value."""
+    if isinstance(widget, MDSwitch):
+        return "active"
+    if isinstance(widget, MDSlider):
+        return "value"
+    return "text"
 
 
 class _AreaHeader(ButtonBehavior, MDBoxLayout):
@@ -128,19 +148,32 @@ class OptionsTab(MDBoxLayout):
         top.add_widget(_button("Save YAML", self.save_yaml))
         self.add_widget(top)
 
-        # Presets fill in the form; anything can still be changed before saving.
-        from worlds.metroid_dread.Presets import dread_options_presets
-        self.presets: Dict[str, Dict[str, Any]] = {DEFAULT_PRESET: {}, **dread_options_presets}
+        # Presets fill in the form; anything can still be changed before saving. The built-in
+        # presets come from the world; the player's own live in the app's settings.
+        from worlds.metroid_dread.Presets import dread_options_presets, dread_preset_descriptions
+        self.builtin_presets: Dict[str, Dict[str, Any]] = {DEFAULT_PRESET: {}, **dread_options_presets}
+        self.builtin_descriptions = {DEFAULT_PRESET: DEFAULT_DESCRIPTION, **dread_preset_descriptions}
+        self.custom_presets: Dict[str, Dict[str, Any]] = dict(saved.get("custom_presets", {}))
+        self.preset_name = saved.get("preset", DEFAULT_PRESET)
+        if self.preset_name not in self.presets:
+            self.preset_name = DEFAULT_PRESET
         preset_row = MDBoxLayout(orientation="horizontal", spacing=dp(12), size_hint_y=None, height=dp(36))
         preset_row.add_widget(_label("Preset", size_hint_x=None, width=dp(160), pos_hint={"center_y": 0.5}))
-        self.preset_text = MDButtonText(text=saved.get("preset", DEFAULT_PRESET))
+        self.preset_text = MDButtonText(text=self.preset_name)
         self.preset_button = MDButton(self.preset_text, style="outlined", size=(dp(300), dp(70)), radius=5,
                                       size_hint_x=None, size_hint_y=None, pos_hint={"center_y": 0.5})
         self.preset_button.height = dp(30)
         self.preset_button.bind(on_release=lambda *_: self._open_preset_menu())
         preset_row.add_widget(self.preset_button)
+        self.manage_button = MDButton(MDButtonText(text="Manage preset"), style="outlined", size=(dp(140), dp(70)),
+                                      radius=5, size_hint_x=None, size_hint_y=None, pos_hint={"center_y": 0.5})
+        self.manage_button.height = dp(30)
+        self.manage_button.bind(on_release=lambda *_: self._open_manage_menu())
+        preset_row.add_widget(self.manage_button)
         preset_row.add_widget(Widget())
         self.add_widget(preset_row)
+        # Any change to the form re-checks it against the preset, once per frame at most.
+        self._changed = Clock.create_trigger(lambda _: self._update_modified())
 
         self.status = _label("Save the YAML and send it to whoever generates the multiworld. They also need the "
                              "metroid_dread.apworld file installed in their Archipelago.",
@@ -156,6 +189,8 @@ class OptionsTab(MDBoxLayout):
             form = MDBoxLayout(orientation="vertical", spacing=dp(6), adaptive_height=True, padding=(0, 0, dp(20), 0))
             if category == LOCATION_POOL:
                 self._add_pickups(form, set(saved_values.get("exclude_locations", [])))
+            elif category == PRESET_DESCRIPTION:
+                self._add_preset_info(form)
             else:
                 names = [name for name in category_options(category) if name in self.options]
                 if not names:
@@ -174,7 +209,8 @@ class OptionsTab(MDBoxLayout):
             self.categories[category] = scrolling(form)
 
         body = MDBoxLayout(orientation="horizontal", spacing=dp(16))
-        nav = MDBoxLayout(orientation="vertical", spacing=dp(4), size_hint_x=None, width=dp(150))
+        # The list scrolls too when the window is short; right padding keeps it clear of the bar.
+        nav = MDBoxLayout(orientation="vertical", spacing=dp(4), adaptive_height=True, padding=(0, 0, dp(14), 0))
         self.category_buttons: Dict[str, MDButton] = {}
         for section, categories in SECTIONS.items():
             categories = [category for category in categories if category in self.categories]
@@ -184,13 +220,16 @@ class OptionsTab(MDBoxLayout):
                                   padding=(dp(4), dp(8) if nav.children else 0, 0, dp(2))))
             for category in categories:
                 nav.add_widget(self._category_button(category))
-        nav.add_widget(Widget())
-        body.add_widget(nav)
+        self.nav_scroll = nav_scroll = scrolling(nav)
+        nav_scroll.size_hint_x, nav_scroll.width = None, dp(164)
+        body.add_widget(nav_scroll)
         self.category_area = MDBoxLayout()
         body.add_widget(self.category_area)
         self.add_widget(body)
         self.show_category(saved.get("category") if saved.get("category") in self.categories
                            else next(iter(self.categories)))
+        self._show_preset_info()
+        self._update_modified()
 
     def _category_button(self, category: str) -> MDButton:
         label = MDButtonText(text=category, theme_text_color="Custom")
@@ -212,6 +251,8 @@ class OptionsTab(MDBoxLayout):
             chosen = name == category
             button.md_bg_color = theme.primaryColor if chosen else (0, 0, 0, 0)
             button.label.text_color = theme.onPrimaryColor if chosen else theme.primaryColor
+        # Keep the chosen category in sight in the list (after layout, for a window just opened).
+        Clock.schedule_once(lambda _: self.nav_scroll.scroll_to(self.category_buttons[category], animate=False))
         self.current_category = category
         Utils.persistent_store(_STORAGE, "category", category)
 
@@ -246,6 +287,8 @@ class OptionsTab(MDBoxLayout):
             row.add_widget(_label(f"{option.range_start} to {option.range_end} (default {option.default})",
                                   theme_text_color="Secondary", pos_hint={"center_y": 0.5}))
         self.inputs[name] = widget
+        # Re-check the form against the preset whenever the option changes.
+        widget.bind(**{_changed_property(widget): lambda *_: self._changed()})
         return row
 
     def _add_pickups(self, form: MDBoxLayout, excluded: Set[str]) -> None:
@@ -323,6 +366,7 @@ class OptionsTab(MDBoxLayout):
         def chosen(_box, active):
             (self.no_progression_names.add if active else self.no_progression_names.discard)(name)
             self._update_header(name.split(" - ", 1)[0])
+            self._changed()
 
         no_progression.bind(active=chosen)
         self.pickup_rows[name] = row
@@ -372,6 +416,25 @@ class OptionsTab(MDBoxLayout):
 
     # ── Presets ──────────────────────────────────────────────────────────────
 
+    @property
+    def presets(self) -> List[str]:
+        """Every preset's name: the built-in ones, then the player's own."""
+        return [*self.builtin_presets, *self.custom_presets]
+
+    def _preset_values(self, name: str) -> Dict[str, Any]:
+        if name in self.custom_presets:
+            return self.custom_presets[name].get("options", {})
+        return self.builtin_presets.get(name, {})
+
+    def _preset_description(self, name: str) -> str:
+        if name in self.custom_presets:
+            return self.custom_presets[name].get("description", "")
+        return self.builtin_descriptions.get(name, "")
+
+    def _store_custom_presets(self) -> None:
+        # A copy, forced: Archipelago caches the storage, so it would otherwise see no change.
+        Utils.persistent_store(_STORAGE, "custom_presets", copy.deepcopy(self.custom_presets), force_store=True)
+
     def _open_preset_menu(self) -> None:
         items = [{"text": name, "on_release": lambda name=name: self._choose_preset(name)} for name in self.presets]
         self._preset_menu = MDDropdownMenu(caller=self.preset_button, items=items, position="bottom")
@@ -383,7 +446,7 @@ class OptionsTab(MDBoxLayout):
 
     def apply_preset(self, name: str) -> None:
         """Set every option and pickup to the preset's values (the defaults where it says nothing)."""
-        preset = self.presets[name]
+        preset = self._preset_values(name)
         for option_name, option in self.options.items():
             value = option.from_any(preset.get(option_name, option.default)).value
             widget = self.inputs[option_name]
@@ -398,8 +461,223 @@ class OptionsTab(MDBoxLayout):
         for pickup, (shuffled, no_progression) in self.pickup_choices.items():
             (no_progression if pickup in self.no_progression_names else shuffled).active = True
         self._show_pickups()
-        self.preset_text.text = name
+        self.preset_name = name
+        self._show_preset_info()
+        self._update_modified()
         self.status.text = f'Applied the "{name}" preset. Change anything you like, then save the YAML.'
+
+    def _form_matches(self, values: Dict[str, Any]) -> bool:
+        """Whether the form holds exactly these option values."""
+        error, form = self._read_form()
+        if error:
+            return False
+        try:
+            return (all(option.from_any(form.get(name, option.default)).value
+                        == option.from_any(values.get(name, option.default)).value
+                        for name, option in self.options.items())
+                    and set(form.get("exclude_locations", [])) == set(values.get("exclude_locations", [])))
+        except Exception:
+            return False
+
+    def _update_modified(self) -> None:
+        """Mark the preset as modified while the form differs from it, like Randovania."""
+        self.modified = not self._form_matches(self._preset_values(self.preset_name))
+        self.preset_text.text = f"{self.preset_name} (modified)" if self.modified else self.preset_name
+
+    # The Preset Info page: the preset's name and description, editable for the player's own presets.
+
+    def _add_preset_info(self, form: MDBoxLayout) -> None:
+        self.preset_info_note = _label(theme_text_color="Secondary", padding=(0, 0, 0, dp(8)))
+        form.add_widget(self.preset_info_note)
+        name_row = MDBoxLayout(orientation="horizontal", spacing=dp(12), size_hint_y=None, height=dp(36))
+        name_row.add_widget(_label("Name", size_hint_x=None, width=dp(160), pos_hint={"center_y": 0.5}))
+        self.preset_name_field = ConnectBarTextInput(pos_hint={"center_y": 0.5})
+        self.preset_name_field.bind(on_text_validate=lambda *_: self._rename_preset(),
+                                    focus=lambda _, focused: None if focused else self._rename_preset())
+        name_row.add_widget(self.preset_name_field)
+        form.add_widget(name_row)
+        form.add_widget(_label("Description", padding=(0, dp(8), 0, 0)))
+        self.description_field = MDTextField(multiline=True, mode="outlined")
+        self.description_field.bind(text=lambda *_: self._description_changed())
+        form.add_widget(self.description_field)
+
+    def _show_preset_info(self) -> None:
+        name = self.preset_name
+        custom = name in self.custom_presets
+        self.preset_name_field.text = name
+        self.description_field.text = self._preset_description(name)
+        self.preset_name_field.disabled = self.description_field.disabled = not custom
+        self.preset_info_note.text = (
+            "Your own preset: change its name and description here. Manage preset > Save changes keeps "
+            "changed options." if custom else
+            "A built-in preset, which can't be changed. Manage preset > Save as new preset makes your own "
+            "copy, with its own name and description.")
+
+    def _name_problem(self, name: str) -> Optional[str]:
+        if not name:
+            return "A preset needs a name."
+        if name.lower() in (preset.lower() for preset in self.presets):
+            return f'There is already a preset called "{name}".'
+        return None
+
+    def _unique_name(self, name: str) -> str:
+        taken = {preset.lower() for preset in self.presets}
+        number = 2
+        unique = name
+        while unique.lower() in taken:
+            unique = f"{name} ({number})"
+            number += 1
+        return unique
+
+    def _rename_preset(self) -> None:
+        old, new = self.preset_name, self.preset_name_field.text.strip()
+        if old not in self.custom_presets or new == old:
+            return
+        problem = None if new.lower() == old.lower() else self._name_problem(new)
+        if problem:
+            self.status.text = problem
+            self.preset_name_field.text = old
+            return
+        # Rebuilt to keep the presets' order.
+        self.custom_presets = {(new if name == old else name): preset for name, preset in self.custom_presets.items()}
+        self.preset_name = new
+        self._store_custom_presets()
+        self._update_modified()
+        self.status.text = f'Renamed the "{old}" preset to "{new}".'
+
+    def _description_changed(self) -> None:
+        preset = self.custom_presets.get(self.preset_name)
+        if preset is not None and preset.get("description", "") != self.description_field.text:
+            preset["description"] = self.description_field.text
+            self._store_custom_presets()
+
+    # The Manage preset menu: save, delete, share and import.
+
+    def _open_manage_menu(self) -> None:
+        actions: List[Tuple[str, Callable[[], None]]] = [("Save as new preset", self.save_as_new_preset)]
+        if self.preset_name in self.custom_presets:
+            if self.modified:
+                actions.append(("Save changes", self.save_preset_changes))
+            actions.append(("Delete preset", self._confirm_delete))
+        actions += [("Copy as text (to share)", self.copy_preset),
+                    ("Paste a shared preset", self.paste_preset),
+                    ("Export to file", self.export_preset),
+                    ("Import from file", self.import_preset_file)]
+        items = [{"text": text, "on_release": lambda action=action: self._manage(action)} for text, action in actions]
+        self._manage_menu = MDDropdownMenu(caller=self.manage_button, items=items, position="bottom")
+        self._manage_menu.open()
+
+    def _manage(self, action: Callable[[], None]) -> None:
+        self._manage_menu.dismiss()
+        action()
+
+    def _form_values(self) -> Optional[Dict[str, Any]]:
+        """The form's option values, or None (with the problem shown) if one isn't valid."""
+        error, values = self._read_form()
+        if error:
+            self.status.text = error
+            return None
+        return values
+
+    def _add_custom_preset(self, name: str, description: str, values: Dict[str, Any]) -> None:
+        self.custom_presets[name] = {"description": description, "options": values}
+        self._store_custom_presets()
+
+    def save_as_new_preset(self) -> None:
+        values = self._form_values()
+        if values is None:
+            return
+        name = self._unique_name("My preset" if self.preset_name == DEFAULT_PRESET else f"{self.preset_name} copy")
+        self._add_custom_preset(name, self._preset_description(self.preset_name), values)
+        self.preset_name = name
+        self._show_preset_info()
+        self._update_modified()
+        self.show_category(PRESET_DESCRIPTION)
+        self.status.text = f'Saved these options as the "{name}" preset. Give it a name and a description here.'
+
+    def save_preset_changes(self) -> None:
+        values = self._form_values()
+        if values is None:
+            return
+        self.custom_presets[self.preset_name]["options"] = values
+        self._store_custom_presets()
+        self._update_modified()
+        self.status.text = f'Saved the changes to the "{self.preset_name}" preset.'
+
+    def _confirm_delete(self) -> None:
+        from kvui import ButtonsPrompt
+        name = self.preset_name
+
+        def answer(choice: str) -> None:
+            dialog.dismiss()
+            if choice == "Delete":
+                self.delete_preset(name)
+
+        dialog = ButtonsPrompt("Delete preset", f'Delete the "{name}" preset? This can\'t be undone.',
+                               answer, "Delete", "Cancel")
+        dialog.open()
+
+    def delete_preset(self, name: str) -> None:
+        """Forget the preset; the options stay as they are."""
+        self.custom_presets.pop(name, None)
+        self._store_custom_presets()
+        if self.preset_name == name:
+            self.preset_name = DEFAULT_PRESET
+            self._show_preset_info()
+            self._update_modified()
+        self.status.text = f'Deleted the "{name}" preset. The options are unchanged.'
+
+    def _shared_preset(self) -> Optional[Dict[str, Any]]:
+        """The preset as shared: what the form holds, with the preset's name and description."""
+        values = self._form_values()
+        if values is None:
+            return None
+        name = self.preset_text.text.replace(" (default)", "")
+        return {"game": GAME, "name": name, "description": self._preset_description(self.preset_name),
+                "options": values}
+
+    def copy_preset(self) -> None:
+        document = self._shared_preset()
+        if document is None:
+            return
+        Clipboard.copy(share_text(document))
+        self.status.text = (f'Copied the "{document["name"]}" preset as text. Paste it to a friend; they can '
+                            "use Manage preset > Paste a shared preset.")
+
+    def paste_preset(self) -> None:
+        self._import(lambda: read_shared_text(Clipboard.paste() or ""), "Imported preset")
+
+    def export_preset(self) -> None:
+        document = self._shared_preset()
+        if document is None:
+            return
+        suggest = re.sub(r'[\\/:*?"<>|]', "_", document["name"]) + PRESET_FILE
+        path = Utils.save_filename("Export preset", (("Metroid Dread preset", (PRESET_FILE,)),), suggest=suggest)
+        if not path:
+            return
+        if not path.lower().endswith(PRESET_FILE):
+            path += PRESET_FILE
+        pathlib.Path(path).write_text(yaml.safe_dump(document, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        self.status.text = f"Exported the preset to {path}"
+
+    def import_preset_file(self) -> None:
+        path = Utils.open_filename("Import preset", (("Metroid Dread preset", (PRESET_FILE,)),
+                                                     ("Player YAML", (".yaml", ".yml"))))
+        if path:
+            self._import(lambda: yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8-sig")),
+                         pathlib.Path(path).stem)
+
+    def _import(self, read: Callable[[], Any], fallback_name: str) -> None:
+        """Add the preset that read() returns to the player's own, and choose it."""
+        try:
+            name, description, values = parse_preset(read(), self.options, fallback_name)
+        except Exception as exc:
+            self.status.text = f"That isn't a Metroid Dread preset: {exc}"
+            return
+        name = self._unique_name(name)
+        self._add_custom_preset(name, description, values)
+        self.apply_preset(name)
+        self.status.text = f'Imported the "{name}" preset.'
 
     # ── Saving ───────────────────────────────────────────────────────────────
 
@@ -442,7 +720,7 @@ class OptionsTab(MDBoxLayout):
 
         Utils.persistent_store(_STORAGE, "player_name", name)
         Utils.persistent_store(_STORAGE, "options", values)
-        Utils.persistent_store(_STORAGE, "preset", self.preset_text.text)
+        Utils.persistent_store(_STORAGE, "preset", self.preset_name)
         path = Utils.save_filename("Save player YAML", (("YAML", (".yaml",)),), suggest=f"{name}.yaml")
         if not path:
             return
@@ -468,3 +746,53 @@ def write_player_yaml(path: pathlib.Path, name: str, values: Dict[str, Any]) -> 
         GAME: values,
     }
     path.write_text(yaml.safe_dump(document, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+
+def share_text(document: Dict[str, Any]) -> str:
+    """A preset as one line of text, to paste in a chat."""
+    data = zlib.compress(json.dumps(document, separators=(",", ":")).encode("utf-8"), 9)
+    return SHARE_PREFIX + base64.urlsafe_b64encode(data).decode("ascii")
+
+
+def read_shared_text(text: str) -> Any:
+    """The preset in text from share_text(), or pasted as YAML."""
+    text = "".join(text.split()) if text.strip().startswith(SHARE_PREFIX) else text.strip()
+    if not text:
+        raise ValueError("there's no text on the clipboard.")
+    if text.startswith(SHARE_PREFIX):
+        try:
+            return json.loads(zlib.decompress(base64.urlsafe_b64decode(text[len(SHARE_PREFIX):])))
+        except Exception:
+            raise ValueError("the shared text is incomplete or damaged.") from None
+    return yaml.safe_load(text)
+
+
+def parse_preset(document: Any, options: Dict[str, Type[Option]],
+                 fallback_name: str) -> Tuple[str, str, Dict[str, Any]]:
+    """
+    (name, description, option values) from a shared or exported preset, or
+    from a player YAML's Metroid Dread options. Raises ValueError if it isn't one.
+    """
+    from worlds.metroid_dread.Locations import LOCATION_TABLE
+    if not isinstance(document, dict):
+        raise ValueError("it has no options.")
+    if isinstance(document.get("options"), dict):          # our preset format
+        if document.get("game", GAME) != GAME:
+            raise ValueError(f"it's for {document['game']}.")
+        name, values = str(document.get("name") or fallback_name), document["options"]
+    elif isinstance(document.get(GAME), dict):              # a player YAML
+        name, values = fallback_name, document[GAME]
+    else:
+        raise ValueError("it has no options.")
+    cleaned: Dict[str, Any] = {}
+    for key, value in values.items():
+        if key in options:
+            try:
+                options[key].from_any(value)
+            except Exception:
+                label = getattr(options[key], "display_name", key)
+                raise ValueError(f"{label} can't be {value!r}.") from None
+            cleaned[key] = value
+        elif key == "exclude_locations" and isinstance(value, list):
+            cleaned[key] = [location for location in value if location in LOCATION_TABLE]
+    return name.strip()[:60] or fallback_name, str(document.get("description") or ""), cleaned
