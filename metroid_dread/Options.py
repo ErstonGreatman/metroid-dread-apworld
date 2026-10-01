@@ -122,6 +122,14 @@ class RequiredDNACount(Range):
     default = 0
 
 
+class EnableRandomHints(DefaultOnToggle):
+    """
+    If enabled, each Navigation Station tells where an important item placed in this world is.
+    If disabled, they only tell jokes, as in Randovania.
+    """
+    display_name = "Enable Random Hints"
+
+
 class ShufflePulseRadar(DefaultOnToggle):
     """
     If enabled, Pulse Radar is shuffled into the item pool.
@@ -160,6 +168,7 @@ class MetroidDreadOptions(PerGameCommonOptions, TrickOptions):   # TrickOptions:
     constant_lava_damage: ConstantLavaDamage
     lava_damage_per_second: LavaDamagePerSecond
     required_dna_count: RequiredDNACount
+    enable_random_hints: EnableRandomHints
     shuffle_pulse_radar: ShufflePulseRadar
     shuffle_phantom_cloak: ShufflePhantomCloak
     shuffle_screw_attack: ShuffleScrewAttack
@@ -169,6 +178,7 @@ class MetroidDreadOptions(PerGameCommonOptions, TrickOptions):   # TrickOptions:
 # by the client's Options tab (its sub-tabs, in this order, plus its Location Pool).
 dread_option_groups = [
     OptionGroup("Trick Level", [field.type for field in fields(TrickOptions)], start_collapsed=True),
+    OptionGroup("Hints", [EnableRandomHints]),
     OptionGroup("Goal", [RequiredDNACount]),
     OptionGroup("Pickup Pool", [StartingMissiles, ShufflePulseRadar, ShufflePhantomCloak, ShuffleScrewAttack]),
     OptionGroup("Energy", [ImmediateEnergyParts, EnergyPerTank, ConstantHeatDamage, HeatDamagePerSecond,

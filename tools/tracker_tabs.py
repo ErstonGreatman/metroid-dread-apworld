@@ -25,8 +25,8 @@ if TYPE_CHECKING:
 
 DIM = "7f8a99"          # missing items, locations out of logic
 REACHABLE = "8be38b"    # locations in logic
-# Dread's text colours as used in the hints: {c1} item, {c3} player, {c5} place, {c0} back to normal.
-HINT_COLOURS = {"1": "ffd54f", "3": "f48fb1", "5": "81d4fa"}
+# Dread's text colours as used in the hints: {c1} item, {c3} player, {c4} joke, {c5} place, {c0} back to normal.
+HINT_COLOURS = {"1": "ffd54f", "3": "f48fb1", "4": "8be38b", "5": "81d4fa"}
 
 
 def _label(text: str = " ", **kwargs) -> MDLabel:
@@ -160,14 +160,18 @@ class StationsTab(_TrackerTab):
         self.summary.text = "Each hint stays hidden until you press Show."
         from worlds.metroid_dread.Logic import load_logic
 
-        station_names = {node["hint_id"]: node.get("name", node["hint_id"]) for node in load_logic()["hint_nodes"]}
+        from worlds.metroid_dread.Hints import DNA_STATION
+
+        station_names = {node["hint_id"]: node.get("name", node["hint_id"]).replace(" - Save Station", "")
+                         for node in load_logic()["hint_nodes"]}
+        dna_pages = patch.get("dna_hints", [])
         self.content.add_widget(_heading("Navigation Stations"))
         for hint in patch.get("hints", []):
-            name = station_names.get(hint["hint_id"], hint["hint_id"]).replace(" - Save Station", "")
-            self.content.add_widget(self._hint_row(name, [hint["text"]]))
-        dna_pages = patch.get("dna_hints", [])
+            if dna_pages and hint["hint_id"] == DNA_STATION:
+                continue                     # the game shows the DNA hints there instead
+            self.content.add_widget(self._hint_row(station_names.get(hint["hint_id"], hint["hint_id"]), [hint["text"]]))
         if dna_pages:
-            self.content.add_widget(_heading("Metroid DNA"))
+            self.content.add_widget(_heading(f"Metroid DNA (also at {station_names[DNA_STATION]})"))
             for number, page in enumerate(dna_pages, 1):
                 self.content.add_widget(self._hint_row(f"DNA hints, page {number}", page.split("|")))
 

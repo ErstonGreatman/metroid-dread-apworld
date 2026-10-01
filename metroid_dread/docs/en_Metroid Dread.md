@@ -48,7 +48,8 @@ your own game, are delivered quietly since you already saw their pickup message.
 
 Yes. Each Navigation Station names an important item hidden in your game (it may belong to any player) and the area
 it is in, such as "Joe's Hookshot can be found in Burenia.". When Metroid DNA is required, the game's objective text
-also says where each DNA is, including in other players' worlds.
+also says where each DNA is, including in other players' worlds (at Dairon's north Navigation Station, which then
+has no item hint). With **Enable Random Hints** off, the Navigation Stations only tell jokes, as in Randovania.
 
 ## I'm stuck and can't go back (softlocked). What can I do?
 

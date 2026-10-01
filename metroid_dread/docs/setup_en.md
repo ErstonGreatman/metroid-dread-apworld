@@ -50,6 +50,7 @@ The options are:
 | Energy Per Tank | Energy gained per Energy Tank, 25–999 (default 100). Samus starts with this value minus 1. Only with Immediate Energy Part; otherwise 100. |
 | Constant Heat / Cold / Lava Damage | Heated rooms, cold rooms and lava deal a fixed damage per second, 0–1000 (default on, 20), instead of the game's damage that scales up over time. The logic scales the heat, cold and lava runs it expects (only with tricks such as Suitless) with it; off, it never expects one. |
 | Required Metroid DNA | Metroid DNA needed to reach Raven Beak, 0–12 (default 0). |
+| Enable Random Hints | Navigation Stations tell where important items are (default on). Off: they only tell jokes. |
 | Shuffle Pulse Radar / Phantom Cloak / Screw Attack | Shuffle the item, or start with it (all shuffled by default). |
 | Death Link | Share deaths with the other Death Link players. |
 | Tricks | Each of Randovania's 26 tricks, Disabled (the default) up to the levels it has, on the client's **Trick Level** tab or e.g. `trick_wall_jump: intermediate` in a YAML. The logic may then require it up to that level. |
