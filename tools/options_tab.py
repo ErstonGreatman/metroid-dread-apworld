@@ -53,8 +53,14 @@ def dread_options() -> Dict[str, Type[Option]]:
 
 
 LOCATION_POOL = "Location Pool"   # the pickup list: Archipelago's exclude_locations, not an option group
-# Randovania's preset-editor categories, in its order. A category shows when it has something in it.
-CATEGORIES = ["Trick Level", "Generation", "Hints", LOCATION_POOL, "Goal", "Pickup Pool", "Energy", "Other"]
+# Randovania's preset-editor categories under its section headings, in its order. A category shows
+# when it has something in it, and a heading when any of its categories shows.
+SECTIONS = {
+    "Randomizer Logic": ["Trick Level", "Generation", "Hints", LOCATION_POOL, "Goal", "Pickup Pool"],
+    "Game Modifications": ["Energy", "Other"],
+    "Preset Info": ["Preset Description"],
+}
+CATEGORIES = [category for categories in SECTIONS.values() for category in categories]
 
 
 def category_options(category: str) -> List[str]:
@@ -170,15 +176,14 @@ class OptionsTab(MDBoxLayout):
         body = MDBoxLayout(orientation="horizontal", spacing=dp(16))
         nav = MDBoxLayout(orientation="vertical", spacing=dp(4), size_hint_x=None, width=dp(150))
         self.category_buttons: Dict[str, MDButton] = {}
-        for category in self.categories:
-            label = MDButtonText(text=category, theme_text_color="Custom")
-            button = MDButton(label, style="text", theme_bg_color="Custom", theme_width="Custom",
-                              size=(dp(150), dp(70)), radius=5, size_hint_x=None, size_hint_y=None)
-            button.height = dp(34)
-            button.label = label
-            button.bind(on_release=lambda _, category=category: self.show_category(category))
-            nav.add_widget(button)
-            self.category_buttons[category] = button
+        for section, categories in SECTIONS.items():
+            categories = [category for category in categories if category in self.categories]
+            if not categories:
+                continue
+            nav.add_widget(_label(f"[b]{section}[/b]", markup=True, theme_text_color="Secondary",
+                                  padding=(dp(4), dp(8) if nav.children else 0, 0, dp(2))))
+            for category in categories:
+                nav.add_widget(self._category_button(category))
         nav.add_widget(Widget())
         body.add_widget(nav)
         self.category_area = MDBoxLayout()
@@ -186,6 +191,16 @@ class OptionsTab(MDBoxLayout):
         self.add_widget(body)
         self.show_category(saved.get("category") if saved.get("category") in self.categories
                            else next(iter(self.categories)))
+
+    def _category_button(self, category: str) -> MDButton:
+        label = MDButtonText(text=category, theme_text_color="Custom")
+        button = MDButton(label, style="text", theme_bg_color="Custom", theme_width="Custom",
+                          size=(dp(150), dp(70)), radius=5, size_hint_x=None, size_hint_y=None)
+        button.height = dp(34)
+        button.label = label
+        button.bind(on_release=lambda _: self.show_category(category))
+        self.category_buttons[category] = button
+        return button
 
     def show_category(self, category: str) -> None:
         self.category_area.clear_widgets()
