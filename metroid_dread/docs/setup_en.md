@@ -34,6 +34,8 @@ See the guide on setting up a basic YAML at the Archipelago setup guide:
 ### Where do I get a config file?
 
 On the Metroid Dread Client's **Options** tab, enter your player name, choose your options and click **Save YAML**.
+Its **Preset** menu fills everything in at once: **Everything shuffled** (the defaults) or **Prototype E.M.M.I.
+Skip**. The Player Options page offers the same presets.
 The [Player Options page](/games/Metroid%20Dread/player-options) and the Archipelago Launcher's
 **Generate Template Options** make one too.
 

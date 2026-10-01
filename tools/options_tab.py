@@ -17,6 +17,7 @@ from kivymd.uix.boxlayout import MDBoxLayout
 from kivymd.uix.button import MDButton, MDButtonText
 from kivy.uix.behaviors import ButtonBehavior
 from kivymd.uix.label import MDIcon, MDLabel
+from kivymd.uix.menu import MDDropdownMenu
 from kivy.uix.scrollview import ScrollView
 from kivymd.uix.selectioncontrol import MDCheckbox, MDSwitch
 
@@ -26,6 +27,7 @@ from kvui import ConnectBarTextInput
 from Options import Option, Range, Toggle
 
 GAME = "Metroid Dread"
+DEFAULT_PRESET = "Everything shuffled (default)"
 MAX_NAME_LENGTH = 16   # Archipelago's limit for slot names
 _STORAGE = "metroid_dread"
 
@@ -95,6 +97,21 @@ class OptionsTab(MDBoxLayout):
         top.add_widget(self.name_field)
         top.add_widget(_button("Save YAML", self.save_yaml))
         self.add_widget(top)
+
+        # Presets fill in the form; anything can still be changed before saving.
+        from worlds.metroid_dread.Presets import dread_options_presets
+        self.presets: Dict[str, Dict[str, Any]] = {DEFAULT_PRESET: {}, **dread_options_presets}
+        preset_row = MDBoxLayout(orientation="horizontal", spacing=dp(12), size_hint_y=None, height=dp(36))
+        preset_row.add_widget(_label("Preset", size_hint_x=None, width=dp(160), pos_hint={"center_y": 0.5}))
+        self.preset_text = MDButtonText(text=saved.get("preset", DEFAULT_PRESET))
+        self.preset_button = MDButton(self.preset_text, style="outlined", size=(dp(300), dp(70)), radius=5,
+                                      size_hint_x=None, size_hint_y=None, pos_hint={"center_y": 0.5})
+        self.preset_button.height = dp(30)
+        self.preset_button.bind(on_release=lambda *_: self._open_preset_menu())
+        preset_row.add_widget(self.preset_button)
+        preset_row.add_widget(Widget())
+        self.add_widget(preset_row)
+
         self.status = _label(" ")   # an empty label would keep Kivy's default 100px height
         self.add_widget(self.status)
 
@@ -172,6 +189,7 @@ class OptionsTab(MDBoxLayout):
         self.expanded: Set[str] = set()        # areas the player opened (all start collapsed)
         self.closed_in_search: Set[str] = set()   # matching areas the player closed during a search
         self.pickup_rows: Dict[str, MDBoxLayout] = {}   # built on first show
+        self.pickup_choices: Dict[str, Tuple[MDCheckbox, MDCheckbox]] = {}   # (shuffled, no progression)
         self.no_matches = _label("No pickups match your search.", theme_text_color="Secondary",
                                  padding=(0, dp(8), 0, 0))
 
@@ -212,6 +230,7 @@ class OptionsTab(MDBoxLayout):
 
         no_progression.bind(active=chosen)
         self.pickup_rows[name] = row
+        self.pickup_choices[name] = (shuffled, no_progression)
         return row
 
     def _toggle_area(self, area: str) -> None:
@@ -255,6 +274,35 @@ class OptionsTab(MDBoxLayout):
         if not self.pickup_list.children:
             self.pickup_list.add_widget(self.no_matches)
 
+    # ── Presets ──────────────────────────────────────────────────────────────
+
+    def _open_preset_menu(self) -> None:
+        items = [{"text": name, "on_release": lambda name=name: self._choose_preset(name)} for name in self.presets]
+        self._preset_menu = MDDropdownMenu(caller=self.preset_button, items=items, position="bottom")
+        self._preset_menu.open()
+
+    def _choose_preset(self, name: str) -> None:
+        self._preset_menu.dismiss()
+        self.apply_preset(name)
+
+    def apply_preset(self, name: str) -> None:
+        """Set every option and pickup to the preset's values (the defaults where it says nothing)."""
+        preset = self.presets[name]
+        for option_name, option in self.options.items():
+            value = option.from_any(preset.get(option_name, option.default)).value
+            widget = self.inputs[option_name]
+            if issubclass(option, Toggle):
+                widget.active = bool(value)
+            else:
+                widget.text = str(value)
+        self.no_progression_names = set(preset.get("exclude_locations", [])) | self.trick_only
+        # Rows already built show the new choices; the others are built from the set when shown.
+        for pickup, (shuffled, no_progression) in self.pickup_choices.items():
+            (no_progression if pickup in self.no_progression_names else shuffled).active = True
+        self._show_pickups()
+        self.preset_text.text = name
+        self.status.text = f'Applied the "{name}" preset. Change anything you like, then save the YAML.'
+
     # ── Saving ───────────────────────────────────────────────────────────────
 
     def _read_form(self) -> Tuple[Optional[str], Dict[str, Any]]:
@@ -292,6 +340,7 @@ class OptionsTab(MDBoxLayout):
 
         Utils.persistent_store(_STORAGE, "player_name", name)
         Utils.persistent_store(_STORAGE, "options", values)
+        Utils.persistent_store(_STORAGE, "preset", self.preset_text.text)
         path = Utils.save_filename("Save player YAML", (("YAML", (".yaml",)),), suggest=f"{name}.yaml")
         if not path:
             return

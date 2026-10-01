@@ -27,6 +27,8 @@ Macs) or `MetroidDreadClient-Linux.zip`. Extract it anywhere and run `MetroidDre
 On the client's **Options** tab, enter your player name, choose your options, and click **Save YAML**.
 Like Randovania, each pickup can be **Shuffled** or **Shuffled (no progression)**, which only ever holds
 filler: handy for keeping a skip safe.
+The **Preset** menu fills everything in at once: **Everything shuffled** (the defaults) or
+**Prototype E.M.M.I. Skip**, which keeps the two pickups by the Prototype E.M.M.I. free of anything important.
 Send the file to whoever is hosting the multiworld.
 
 ### 2. Get your patch file

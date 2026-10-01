@@ -18,6 +18,7 @@ from .Hints import dna_hints, navigation_hints
 from .Locations import LOCATION_TABLE, DREAD_LOCATION_BASE
 from .Logic import completion_rule, create_regions
 from .Options import MetroidDreadOptions
+from .Presets import dread_options_presets
 
 
 class MetroidDreadWeb(WebWorld):
@@ -31,6 +32,7 @@ class MetroidDreadWeb(WebWorld):
             ["Erston Greatman"],
         )
     ]
+    options_presets = dread_options_presets
 
 
 class MetroidDreadWorld(World):
