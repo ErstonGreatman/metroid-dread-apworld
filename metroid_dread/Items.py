@@ -51,7 +51,8 @@ ITEM_TABLE: Dict[str, DreadItemData] = {
     "Missile Tank":         DreadItemData(DREAD_BASE_ID + 27, ItemClassification.filler, 999),
     "Missile+ Tank":        DreadItemData(DREAD_BASE_ID + 28, ItemClassification.progression_skip_balancing,  99),
     "Power Bomb Tank":      DreadItemData(DREAD_BASE_ID + 29, ItemClassification.progression_skip_balancing,  99),
-    "Flash Shift Upgrade":  DreadItemData(DREAD_BASE_ID + 30, ItemClassification.filler,   3),
+    # Progression: the logic counts Flash Shift Upgrades (Flash Shift comes with some).
+    "Flash Shift Upgrade":  DreadItemData(DREAD_BASE_ID + 30, ItemClassification.progression_skip_balancing, 20),
 
     # ── Metroid DNA (goal key items, 12 total) ──────────────────────────────────
     **{
@@ -69,10 +70,16 @@ ITEM_TABLE: Dict[str, DreadItemData] = {
     "Progressive Suit":         DreadItemData(DREAD_BASE_ID + 46, ItemClassification.progression, 2),
     "Progressive Bomb":         DreadItemData(DREAD_BASE_ID + 47, ItemClassification.progression, 2),
     "Progressive Spin":         DreadItemData(DREAD_BASE_ID + 48, ItemClassification.progression, 2),
+
+    # ── Pickup Pool extras ──────────────────────────────────────────────────────
+    "Speed Booster Upgrade":    DreadItemData(DREAD_BASE_ID + 49, ItemClassification.useful, 6),
+    "Nothing":                  DreadItemData(DREAD_BASE_ID + 50, ItemClassification.filler, 149),
 }
 # fmt: on
 
-# Item IDs 31–42 are the 12 DNA items (DREAD_BASE_ID + 31 .. + 42); 43–48 the progressive items.
+# Item IDs 31–42 are the 12 DNA items (DREAD_BASE_ID + 31 .. + 42); 43–48 the progressive items;
+# 49 Speed Booster Upgrade, 50 Nothing (what's left over when the pool is smaller than the locations).
+NOTHING = "Nothing"
 
 # Each progressive item gives these, in order (Randovania's).
 PROGRESSIVE_ITEMS: Dict[str, List[str]] = {
@@ -120,9 +127,6 @@ FILLER_ITEM_NAME = "Missile Tank"
 # missile-only boss strategies, and every such fight has other options.
 LOGICAL_MISSILE_TANKS = 20
 
-# Expansions in the pool, as in the original game; Missile Tanks fill the remaining locations.
-EXPANSION_COUNTS: Dict[str, int] = {"Energy Tank": 8, "Energy Part": 16, "Missile+ Tank": 11, "Power Bomb Tank": 13}
-
 # Samus always starts with these.
 STARTING_ITEMS = {"Slide", "Missiles"}
 
@@ -132,4 +136,4 @@ STARTING_ITEMS = {"Slide", "Missiles"}
 # which Archipelago's fill can't manage. The rest (expansions, DNA) can go anywhere.
 MAJOR_ITEMS = frozenset(name for name, data in ITEM_TABLE.items()
                         if data.max_capacity == 1 and not name.startswith("Metroid DNA")
-                        and name != "Flash Shift Upgrade") | {"Energy Tank"} | set(PROGRESSIVE_ITEMS)
+                        and name not in ("Flash Shift Upgrade", "Speed Booster Upgrade", "Nothing"))     | {"Energy Tank"} | set(PROGRESSIVE_ITEMS)

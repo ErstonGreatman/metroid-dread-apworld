@@ -99,7 +99,10 @@ class ItemsTab(_TrackerTab):
 
         self.content.add_widget(_heading("Expansions"))
         grid = MDGridLayout(cols=3, adaptive_height=True, spacing=dp(4))
-        for item, total in EXPANSIONS:
+        for item in EXPANSIONS:
+            total = state.expansion_totals.get(item)
+            if total == 0 and not state.items[item]:
+                continue                     # not in this seed
             count = state.items[item]
             text = f"{item}s: {count}" + (f" / {total}" if total else "")
             grid.add_widget(_label(text if count else _dim(text)))

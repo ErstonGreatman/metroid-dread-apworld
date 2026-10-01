@@ -252,6 +252,126 @@ class PickupModelDataSource(Choice):
     default = 0
 
 
+class PowerBombAmmo(Range):
+    """Power Bombs the Power Bomb upgrade comes with, as in Randovania."""
+    display_name = "Power Bombs with Power Bomb"
+    range_start = 0
+    range_end = 15
+    default = 2
+
+
+class PowerBombTankAmmo(Range):
+    """Power Bomb capacity each Power Bomb Tank adds."""
+    display_name = "Power Bombs per Power Bomb Tank"
+    range_start = 1
+    range_end = 15
+    default = 1
+
+
+class PowerBombTankCount(Range):
+    """How many Power Bomb Tanks are in the pool (13 in the original game)."""
+    display_name = "Power Bomb Tanks"
+    range_start = 0
+    range_end = 50
+    default = 13
+
+
+class MissileTankAmmo(Range):
+    """Missile capacity each Missile Tank adds."""
+    display_name = "Missiles per Missile Tank"
+    range_start = 1
+    range_end = 50
+    default = 2
+
+
+class MissileTankCount(Range):
+    """How many Missile Tanks are in the pool (75 in Randovania). Fewer if the pool would be over 149 items; any locations left over hold Nothing."""
+    display_name = "Missile Tanks"
+    range_start = 0
+    range_end = 149
+    default = 75
+
+
+class MissilePlusTankAmmo(Range):
+    """Missile capacity each Missile+ Tank adds."""
+    display_name = "Missiles per Missile+ Tank"
+    range_start = 1
+    range_end = 50
+    default = 10
+
+
+class MissilePlusTankCount(Range):
+    """How many Missile+ Tanks are in the pool (11 in the original game)."""
+    display_name = "Missile+ Tanks"
+    range_start = 0
+    range_end = 50
+    default = 11
+
+
+class FlashShiftUpgradesIncluded(Range):
+    """Flash Shift Upgrades that Flash Shift comes with: each allows one more flash in a row (2 in the original game)."""
+    display_name = "Flash Shift Upgrades with Flash Shift"
+    range_start = 0
+    range_end = 10
+    default = 2
+
+
+class FlashShiftUpgradeAmount(Range):
+    """Flash Shift Upgrades each Flash Shift Upgrade expansion gives."""
+    display_name = "Flash Shift Upgrades per expansion"
+    range_start = 1
+    range_end = 5
+    default = 1
+
+
+class FlashShiftUpgradeCount(Range):
+    """How many Flash Shift Upgrade expansions are in the pool (none by default). They only work once you have Flash Shift."""
+    display_name = "Flash Shift Upgrade expansions"
+    range_start = 0
+    range_end = 20
+    default = 0
+
+
+class SpeedBoosterUpgradeCount(Range):
+    """How many Speed Booster Upgrades are in the pool (none by default). Each reduces the time Speed Booster takes to charge by about 0.25 seconds, down to about 0.5 seconds."""
+    display_name = "Speed Booster Upgrades"
+    range_start = 0
+    range_end = 6
+    default = 0
+
+
+class StartingEnergyTanks(Range):
+    """Energy Tanks Samus starts with."""
+    display_name = "Starting Energy Tanks"
+    range_start = 0
+    range_end = 20
+    default = 0
+
+
+class ShuffledEnergyTanks(Range):
+    """Energy Tanks in the pool (8 in the original game)."""
+    display_name = "Shuffled Energy Tanks"
+    range_start = 0
+    range_end = 30
+    default = 8
+
+
+class StartingEnergyParts(Range):
+    """Energy Parts Samus starts with."""
+    display_name = "Starting Energy Parts"
+    range_start = 0
+    range_end = 40
+    default = 0
+
+
+class ShuffledEnergyParts(Range):
+    """Energy Parts in the pool (16 in the original game)."""
+    display_name = "Shuffled Energy Parts"
+    range_start = 0
+    range_end = 60
+    default = 16
+
+
 class _Progressive(Toggle):
     """Base for the progressive item options."""
 
@@ -325,6 +445,21 @@ class MetroidDreadOptions(PerGameCommonOptions, TrickOptions, PickupOptions):   
     shuffle_screw_attack: ShuffleScrewAttack
     minimum_random_starting_pickups: MinimumRandomStartingPickups
     pickup_model_style: PickupModelStyle
+    power_bomb_ammo: PowerBombAmmo
+    power_bomb_tank_ammo: PowerBombTankAmmo
+    power_bomb_tank_count: PowerBombTankCount
+    missile_tank_ammo: MissileTankAmmo
+    missile_tank_count: MissileTankCount
+    missile_plus_tank_ammo: MissilePlusTankAmmo
+    missile_plus_tank_count: MissilePlusTankCount
+    flash_shift_upgrades_included: FlashShiftUpgradesIncluded
+    flash_shift_upgrade_amount: FlashShiftUpgradeAmount
+    flash_shift_upgrade_count: FlashShiftUpgradeCount
+    speed_booster_upgrade_count: SpeedBoosterUpgradeCount
+    starting_energy_tanks: StartingEnergyTanks
+    shuffled_energy_tanks: ShuffledEnergyTanks
+    starting_energy_parts: StartingEnergyParts
+    shuffled_energy_parts: ShuffledEnergyParts
     pickup_model_data_source: PickupModelDataSource
     maximum_random_starting_pickups: MaximumRandomStartingPickups
 
@@ -337,7 +472,12 @@ dread_option_groups = [
     OptionGroup("Hints", [EnableRandomHints]),
     OptionGroup("Goal", [RequiredDNACount, PreferEMMI, PreferMajorBosses]),
     OptionGroup("Pickup Pool", [StartingMissiles, PickupModelStyle, PickupModelDataSource,
-                                MinimumRandomStartingPickups, MaximumRandomStartingPickups]
+                                MinimumRandomStartingPickups, MaximumRandomStartingPickups,
+                                PowerBombAmmo, PowerBombTankAmmo, PowerBombTankCount, MissileTankAmmo,
+                                MissileTankCount, MissilePlusTankAmmo, MissilePlusTankCount,
+                                FlashShiftUpgradesIncluded, FlashShiftUpgradeAmount, FlashShiftUpgradeCount,
+                                SpeedBoosterUpgradeCount, StartingEnergyTanks, ShuffledEnergyTanks,
+                                StartingEnergyParts, ShuffledEnergyParts]
                 + [cls for _, cls in PROGRESSIVE_OPTIONS.values()] + [field.type for field in fields(PickupOptions)
                                                                       if field.name.startswith("pickup_")]),
     OptionGroup("Energy", [ImmediateEnergyParts, EnergyPerTank, ConstantHeatDamage, HeatDamagePerSecond,

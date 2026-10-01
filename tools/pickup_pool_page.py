@@ -1,12 +1,13 @@
 """
-The Options tab's Pickup Pool page, laid out like Randovania's: Random Starting Pickups and Pickup
-style at the top, then the upgrades by group (Beams, Morph Ball, ...), each group collapsible, with
-its progressive items' checkboxes. A ticked progressive item shows as one row in place of the
-upgrades it replaces; its drop-down sets all of them, whose own options are what the YAML holds.
+The Options tab's Pickup Pool page, laid out like Randovania's: how many items the pool holds,
+Random Starting Pickups and Pickup style at the top, then the upgrades by group (Beams, Morph Ball,
+...), each group collapsible, with its progressive items' checkboxes and its expansions (ammo per
+pickup and number of pickups). A ticked progressive item shows as one row in place of the upgrades
+it replaces; its drop-down sets all of them, whose own options are what the YAML holds.
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 from kivy.metrics import dp
 from kivy.uix.behaviors import ButtonBehavior
@@ -15,20 +16,44 @@ from kivymd.uix.boxlayout import MDBoxLayout
 from kivymd.uix.label import MDIcon, MDLabel
 from kivymd.uix.selectioncontrol import MDCheckbox
 
+from kvui import ConnectBarTextInput
+
 if TYPE_CHECKING:
     from options_tab import OptionsTab
 
-# Each group: ("item", upgrade), ("chain", progressive item) — its upgrades, or itself when ticked —,
-# ("option", option name, label) and, at the end, its progressive items' checkboxes. Randovania's order.
+# Each group, in Randovania's order, lists:
+#   ("item", upgrade)                         an upgrade's row
+#   ("chain", progressive item)               its upgrades, or itself when ticked (checkbox at the end)
+#   ("with", upgrade, option, suffix)         an upgrade's row with what it comes with ("2 Power Bombs")
+#   ("missiles",)                             the Missiles row: how many Samus starts with
+#   ("count", option, label, suffix, note)    a number of pickups
+#   ("number", option, label)                 a plain number
+#   ("box", title, ammo option, unit, count option, summary)   an expansion's ammo and pickups
 GROUPS: List[Tuple[str, List[tuple]]] = [
     ("Beams", [("chain", "Progressive Beam"), ("chain", "Progressive Charge Beam"), ("item", "Grapple Beam")]),
-    ("Morph Ball", [("item", "Morph Ball"), ("chain", "Progressive Bomb"), ("item", "Power Bomb")]),
+    ("Morph Ball", [("item", "Morph Ball"), ("chain", "Progressive Bomb"),
+                    ("with", "Power Bomb", "power_bomb_ammo", "Power Bombs"),
+                    ("box", "Power Bomb Tanks", "power_bomb_tank_ammo", "Power Bombs", "power_bomb_tank_count",
+                     "power_bombs")]),
     ("Miscellaneous", [("item", "Spider Magnet"), ("item", "Speed Booster"), ("chain", "Progressive Spin"),
-                       ("item", "Screw Attack")]),
-    ("Missile", [("option", "starting_missiles", "Missiles (starting)"), ("chain", "Progressive Missile"),
-                 ("item", "Storm Missile")]),
-    ("Aeion", [("item", "Phantom Cloak"), ("item", "Flash Shift"), ("item", "Pulse Radar")]),
+                       ("item", "Screw Attack"),
+                       ("count", "speed_booster_upgrade_count", "Speed Booster Upgrade", "shuffled copies",
+                        "Each Speed Booster Upgrade reduces the amount of time Speed Booster takes to charge by "
+                        "~0.25 seconds. Due to game limitations, the minimum allowed charge time is approximately "
+                        "0.5 seconds.")]),
+    ("Missile", [("missiles",), ("chain", "Progressive Missile"), ("item", "Storm Missile"),
+                 ("box", "Missile Tanks", "missile_tank_ammo", "Missiles", "missile_tank_count", "missiles"),
+                 ("box", "Missile+ Tanks", "missile_plus_tank_ammo", "Missiles", "missile_plus_tank_count",
+                  "missiles_plus")]),
+    ("Aeion", [("item", "Phantom Cloak"), ("with", "Flash Shift", "flash_shift_upgrades_included", "Flash Shift Upgrade"),
+               ("item", "Pulse Radar"),
+               ("box", "Flash Shift Upgrades", "flash_shift_upgrade_amount", "Flash Shift Upgrade",
+                "flash_shift_upgrade_count", "flash")]),
     ("Suit", [("chain", "Progressive Suit")]),
+    ("Energy Tanks", [("number", "starting_energy_tanks", "Starting Energy Tank"),
+                      ("number", "shuffled_energy_tanks", "Shuffled Energy Tank"),
+                      ("number", "starting_energy_parts", "Starting Energy Part"),
+                      ("number", "shuffled_energy_parts", "Shuffled Energy Part")]),
 ]
 # Randovania's checkbox wording.
 CHAIN_LABELS = {
@@ -40,14 +65,20 @@ CHAIN_LABELS = {
     "Progressive Suit": "Use progressive Varia Suit -> Gravity Suit",
 }
 ROW_LABEL_WIDTH = dp(260)
+NUMBER_LABEL_WIDTH = dp(380)   # rows with just a number at the end have room for a longer label
+WITH_LABEL_WIDTH = dp(120)     # rows with a number and a drop-down have less
+LOCATIONS = 149
 
 
 def _label(text: str = " ", **kwargs) -> MDLabel:
     return MDLabel(text=text or " ", adaptive_height=True, **kwargs)
 
 
-def _snake(name: str) -> str:
-    return "_".join(name.lower().split())
+def _row(*widgets: Widget, height: float = dp(36)) -> MDBoxLayout:
+    row = MDBoxLayout(orientation="horizontal", spacing=dp(8), size_hint_y=None, height=height)
+    for widget in widgets:
+        row.add_widget(widget)
+    return row
 
 
 class _GroupHeader(ButtonBehavior, MDBoxLayout):
@@ -63,31 +94,36 @@ class _GroupHeader(ButtonBehavior, MDBoxLayout):
 
 
 class PickupPoolPage:
-    """Builds the page into form and keeps its progressive rows in step with the options."""
+    """Builds the page into form and keeps its progressive rows and totals in step with the options."""
 
     def __init__(self, tab: "OptionsTab", form: MDBoxLayout, saved: Dict[str, Any]) -> None:
         from worlds.metroid_dread.Items import PROGRESSIVE_ITEMS
         from worlds.metroid_dread.Options import PICKUP_OPTIONS, PROGRESSIVE_OPTIONS
         self.tab = tab
+        self.saved = saved
         self.members = PROGRESSIVE_ITEMS
         self.option_of = {item: option for option, item in PICKUP_OPTIONS.items()}
         self.toggle_of = {item: option for option, (item, _) in PROGRESSIVE_OPTIONS.items()}
+        self.summaries: Dict[str, MDLabel] = {}
 
-        def row(name: str, label: str = None, label_width: float = ROW_LABEL_WIDTH) -> MDBoxLayout:
-            option = tab.options[name]
-            return tab._option_row(name, option, saved.get(name, option.default), label=label,
-                                   label_width=label_width, right=True)
+        # ── Items in pool ─────────────────────────────────────────────────────────
+        self.pool_total = _label(" ", halign="center", font_style="Title")
+        form.add_widget(self.pool_total)
+        self.pool_note = _label(f"If there are fewer than {LOCATIONS} pickups, the rest of the pickup locations "
+                                "will contain 'Nothing' pickups.", halign="center", theme_text_color="Secondary",
+                                padding=(0, 0, 0, dp(6)))
+        form.add_widget(self.pool_note)
 
         # ── Random Starting Pickups, Pickup style ────────────────────────────────
         form.add_widget(_label("[b]Random Starting Pickups[/b]", markup=True))
         form.add_widget(_label("Samus starts with a random number of the shuffled upgrades, from the first "
                                "value to the second, as in Randovania.", theme_text_color="Secondary"))
-        form.add_widget(row("minimum_random_starting_pickups", "Start with at least this many pickups:"))
-        form.add_widget(row("maximum_random_starting_pickups", "Start with at most this many pickups:"))
+        form.add_widget(self._number_row("minimum_random_starting_pickups", "Start with at least this many pickups:"))
+        form.add_widget(self._number_row("maximum_random_starting_pickups", "Start with at most this many pickups:"))
         form.add_widget(_label("[b]Pickup style[/b]", markup=True, padding=(0, dp(10), 0, 0)))
-        form.add_widget(row("pickup_model_style", " ", dp(1)))
+        form.add_widget(self._option_row("pickup_model_style", " ", dp(1)))
         form.add_widget(_label("When hiding some part of the pickup, it's replaced with:", theme_text_color="Secondary"))
-        form.add_widget(row("pickup_model_data_source", " ", dp(1)))
+        form.add_widget(self._option_row("pickup_model_data_source", " ", dp(1)))
         style, source = tab.inputs["pickup_model_style"], tab.inputs["pickup_model_data_source"]
 
         def follow_style(*_):
@@ -96,36 +132,33 @@ class PickupPoolPage:
         follow_style()
 
         # ── The groups ───────────────────────────────────────────────────────────
-        self.rows: Dict[str, MDBoxLayout] = {}            # upgrade or option -> its row, built once
-        self.chain_rows: Dict[str, MDBoxLayout] = {}      # progressive item -> its row
-        self.chain_choices: Dict[str, Any] = {}           # progressive item -> its drop-down
+        self.rows: Dict[Any, Widget] = {}                 # entry key -> its row, built once
+        self.chain_rows: Dict[str, MDBoxLayout] = {}
+        self.chain_choices: Dict[str, Any] = {}
         self.fills: List[Callable[[], None]] = []
         for title, entries in GROUPS:
             body = MDBoxLayout(orientation="vertical", adaptive_height=True, spacing=dp(4))
             chains = [entry[1] for entry in entries if entry[0] == "chain"]
-            for kind, *rest in entries:
-                if kind == "item":
-                    self.rows[rest[0]] = row(self.option_of[rest[0]])
-                elif kind == "option":
-                    self.rows[rest[0]] = row(rest[0], rest[1])
-                else:
-                    for member in self.members[rest[0]]:
-                        self.rows[member] = row(self.option_of[member])
-                    self._chain_row(rest[0])
-            checkboxes = [self._checkbox(chain, saved) for chain in chains]
+            for entry in entries:
+                self._build(entry)
+            checkboxes = [self._checkbox(chain) for chain in chains]
+            # Expansion boxes go after the checkboxes, as in Randovania.
+            boxes = [self.rows[entry] for entry in entries if entry[0] == "box"]
 
-            def fill(body=body, entries=entries, checkboxes=checkboxes) -> None:
+            def fill(body=body, entries=entries, checkboxes=checkboxes, boxes=boxes) -> None:
                 body.clear_widgets()
-                for kind, *rest in entries:
-                    if kind == "chain" and tab.inputs[self.toggle_of[rest[0]]].active:
-                        body.add_widget(self.chain_rows[rest[0]])
-                    elif kind == "chain":
-                        for member in self.members[rest[0]]:
+                for entry in entries:
+                    if entry[0] == "box":
+                        continue
+                    if entry[0] == "chain" and tab.inputs[self.toggle_of[entry[1]]].active:
+                        body.add_widget(self.chain_rows[entry[1]])
+                    elif entry[0] == "chain":
+                        for member in self.members[entry[1]]:
                             body.add_widget(self.rows[member])
                     else:
-                        body.add_widget(self.rows[rest[0]])
-                for checkbox in checkboxes:
-                    body.add_widget(checkbox)
+                        body.add_widget(self.rows[entry])
+                for widget in checkboxes + boxes:
+                    body.add_widget(widget)
 
             fill()
             self.fills.append(fill)
@@ -135,6 +168,115 @@ class PickupPoolPage:
             group.add_widget(body)
             group.header = header
             form.add_widget(group)
+        self.update()
+
+    # ── Rows ─────────────────────────────────────────────────────────────────────
+
+    def _option_row(self, name: str, label: Optional[str] = None, label_width: float = ROW_LABEL_WIDTH) -> MDBoxLayout:
+        option = self.tab.options[name]
+        return self.tab._option_row(name, option, self.saved.get(name, option.default), label=label,
+                                    label_width=label_width, right=True)
+
+    def _number(self, name: str, width: float = dp(60)) -> ConnectBarTextInput:
+        """A number option's input, registered with the tab so presets and saving use it."""
+        option = self.tab.options[name]
+        field = ConnectBarTextInput(text=str(self.saved.get(name, option.default)), size_hint_x=None, width=width,
+                                    pos_hint={"center_y": 0.5})
+        self.tab.inputs[name] = field
+        field.bind(text=lambda *_: self.tab._changed())
+        return field
+
+    def _number_row(self, name: str, label: str, suffix: str = "") -> MDBoxLayout:
+        widgets = [_label(label, size_hint_x=None, width=NUMBER_LABEL_WIDTH if not suffix else ROW_LABEL_WIDTH,
+                          pos_hint={"center_y": 0.5}), Widget(), self._number(name)]
+        if suffix:
+            widgets.append(_label(suffix, size_hint_x=None, width=dp(150), pos_hint={"center_y": 0.5}))
+        return _row(*widgets)
+
+    def _build(self, entry: tuple) -> None:
+        kind = entry[0]
+        if kind == "item":
+            self.rows[entry] = self._option_row(self.option_of[entry[1]])
+        elif kind == "chain":
+            for member in self.members[entry[1]]:
+                self.rows[member] = self._option_row(self.option_of[member])
+            self._chain_row(entry[1])
+        elif kind == "with":
+            # The upgrade's row, with what it comes with before its drop-down (children are in reverse).
+            _, item, option, suffix = entry
+            row = self._option_row(self.option_of[item], label_width=WITH_LABEL_WIDTH)
+            row.add_widget(self._number(option, width=dp(50)), index=1)
+            row.add_widget(_label(suffix, size_hint_x=None, width=dp(140), pos_hint={"center_y": 0.5}), index=1)
+            self.rows[entry] = row
+        elif kind == "missiles":
+            starting = _label("Starting", theme_text_color="Secondary", size_hint_x=None, width=dp(200),
+                              pos_hint={"center_y": 0.5})
+            self.rows[entry] = _row(_label("Missiles", size_hint_x=None, width=ROW_LABEL_WIDTH,
+                                           pos_hint={"center_y": 0.5}), Widget(), self._number("starting_missiles"),
+                                    _label("Missiles", size_hint_x=None, width=dp(150), pos_hint={"center_y": 0.5}),
+                                    starting)
+        elif kind == "count":
+            _, option, label, suffix, note = entry
+            box = MDBoxLayout(orientation="vertical", adaptive_height=True)
+            box.add_widget(self._number_row(option, label, suffix))
+            box.add_widget(_label(note, theme_text_color="Secondary", padding=(0, 0, 0, dp(4))))
+            self.rows[entry] = box
+        elif kind == "number":
+            self.rows[entry] = self._number_row(entry[1], entry[2])
+        else:   # box
+            _, title, ammo, unit, count, key = entry
+            box = MDBoxLayout(orientation="vertical", adaptive_height=True, padding=(dp(8), dp(8), dp(8), dp(8)))
+            box.add_widget(_label(f"[b]{title}[/b]", markup=True))
+            if key == "flash":
+                box.add_widget(_label("Flash Shift Upgrades allow you to flash one additional time (for each upgrade "
+                                      "collected) after the first before Aeion must recharge. The vanilla game allows "
+                                      "for 2 flashes after the first. They only work once you have Flash Shift.",
+                                      theme_text_color="Secondary"))
+            box.add_widget(_row(self._number(ammo), _label(unit, size_hint_x=None, width=dp(170),
+                                                           pos_hint={"center_y": 0.5}),
+                                self._number(count), _label("pickups", pos_hint={"center_y": 0.5})))
+            summary = _label(" ", theme_text_color="Secondary")
+            box.add_widget(summary)
+            self.summaries[key] = summary
+            self.rows[entry] = box
+
+    # ── Totals ───────────────────────────────────────────────────────────────────
+
+    def _value(self, name: str) -> int:
+        try:
+            return int(self.tab.inputs[name].text.strip())
+        except (KeyError, ValueError):
+            return 0
+
+    def update(self) -> None:
+        """Recount the pool and the expansion summaries (the tab calls this whenever the form changes)."""
+        from worlds.metroid_dread.Options import PICKUP_OPTIONS
+        shuffled_or_vanilla = sum(1 for option in PICKUP_OPTIONS if int(self.tab.inputs[option].value) in (0, 2))
+        expansions = sum(self._value(name) for name in (
+            "shuffled_energy_tanks", "shuffled_energy_parts", "power_bomb_tank_count", "missile_tank_count",
+            "missile_plus_tank_count", "flash_shift_upgrade_count", "speed_booster_upgrade_count"))
+        dna = self._value("required_dna_count") if "required_dna_count" in self.tab.inputs else 0
+        total = shuffled_or_vanilla + expansions + dna
+        self.pool_total.text = f"Items in pool: {total}/{LOCATIONS}"
+        self.pool_note.text = (
+            f"If there are fewer than {LOCATIONS} pickups, the rest of the pickup locations will contain 'Nothing' "
+            "pickups." if total <= LOCATIONS else
+            f"That's {total - LOCATIONS} too many: Missile Tanks will be left out to make room.")
+
+        value = self._value
+        missiles = value("starting_missiles")
+        tanks = value("missile_tank_ammo") * value("missile_tank_count")
+        plus = value("missile_plus_tank_ammo") * value("missile_plus_tank_count")
+        self.summaries["missiles"].text = (f"For a total of {tanks} Missiles from this source.\n"
+                                           f"{missiles + plus} Missiles will be provided from other sources.")
+        self.summaries["missiles_plus"].text = (f"For a total of {plus} Missiles from this source.\n"
+                                                f"{missiles + tanks} Missiles will be provided from other sources.")
+        self.summaries["power_bombs"].text = (
+            f"For a total of {value('power_bomb_tank_ammo') * value('power_bomb_tank_count')} Power Bombs from this "
+            f"source.\n{value('power_bomb_ammo')} Power Bombs will be provided from other sources.")
+        flash = value("flash_shift_upgrade_amount") * value("flash_shift_upgrade_count")
+        self.summaries["flash"].text = (f"For a total of {flash} Flash Shift Upgrades from this source."
+                                        if value("flash_shift_upgrade_count") else "No expansions will be created.")
 
     # ── Progressive items ────────────────────────────────────────────────────────
 
@@ -147,10 +289,7 @@ class PickupPoolPage:
         from worlds.metroid_dread.Options import PickupState
         count = len(self.members[chain])
         choice = ChoiceDropdown(PickupState, {"shuffled": f"{count} shuffled copies"})
-        row = MDBoxLayout(orientation="horizontal", spacing=dp(12), size_hint_y=None, height=dp(36))
-        row.add_widget(_label(chain, size_hint_x=None, width=ROW_LABEL_WIDTH, pos_hint={"center_y": 0.5}))
-        row.add_widget(Widget())
-        row.add_widget(choice)
+        row = _row(_label(chain, size_hint_x=None, width=ROW_LABEL_WIDTH, pos_hint={"center_y": 0.5}), Widget(), choice)
         self.chain_rows[chain] = row
         self.chain_choices[chain] = choice
         members = self._member_inputs(chain)
@@ -177,18 +316,15 @@ class PickupPoolPage:
         choice.bind(value=to_members)
         from_members()
 
-    def _checkbox(self, chain: str, saved: Dict[str, Any]) -> MDBoxLayout:
+    def _checkbox(self, chain: str) -> MDBoxLayout:
         """The "Use progressive ..." checkbox: the option's input, so presets and saving use it."""
         name = self.toggle_of[chain]
         option = self.tab.options[name]
         box = MDCheckbox(size_hint=(None, None), size=(dp(32), dp(32)), pos_hint={"center_y": 0.5})
-        box.active = bool(option.from_any(saved.get(name, option.default)).value)
+        box.active = bool(option.from_any(self.saved.get(name, option.default)).value)
         self.tab.inputs[name] = box
         box.bind(active=lambda *_: (self.tab._changed(), [fill() for fill in self.fills]))
-        row = MDBoxLayout(orientation="horizontal", spacing=dp(6), size_hint_y=None, height=dp(34))
-        row.add_widget(box)
-        row.add_widget(_label(CHAIN_LABELS[chain], pos_hint={"center_y": 0.5}))
-        return row
+        return _row(box, _label(CHAIN_LABELS[chain], pos_hint={"center_y": 0.5}), height=dp(34))
 
     @staticmethod
     def _toggle_group(group: MDBoxLayout, body: MDBoxLayout) -> None:

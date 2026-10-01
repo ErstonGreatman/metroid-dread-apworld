@@ -58,6 +58,8 @@ class RandovaniaSide:
                     + 10 * items["Missile+ Tank"])
         gains.append((rdb.get_item("MissileAmmo"), missiles))
         gains.append((rdb.get_item("PBAmmo"), (2 if items["Power Bomb"] else 0) + items["Power Bomb Tank"]))
+        # Randovania's Flash Shift comes with 2 Flash Shift Upgrades (its "included ammo").
+        gains.append((rdb.get_item("FlashUpgrade"), 2 if items["Flash Shift"] else 0))
         res.add_resource_gain(gains)
         health = (energy_per_tank - 1 + energy_per_tank * items["Energy Tank"]
                   + energy_per_tank * items["Energy Part"] // 4)

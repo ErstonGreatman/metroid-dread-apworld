@@ -570,6 +570,8 @@ class OptionsTab(MDBoxLayout):
     def _update_modified(self) -> None:
         """Mark the preset as modified while the form differs from it, like Randovania."""
         self.modified = not self._form_matches(self._preset_values(self.preset_name))
+        if getattr(self, "pickup_pool", None):
+            self.pickup_pool.update()   # its pool total and expansion summaries
         self.preset_text.text = f"{self.preset_name} (modified)" if self.modified else self.preset_name
 
     # The Preset Info page: the preset's name and description, editable for the player's own presets.

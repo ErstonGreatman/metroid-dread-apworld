@@ -8,11 +8,11 @@ from Options import OptionError
 from worlds.AutoWorld import WebWorld, World
 
 from .Items import (
-    EXPANSION_COUNTS,
     FILLER_ITEM_NAME,
     ITEM_TABLE,
     LOGICAL_MISSILE_TANKS,
     MAJOR_ITEMS,
+    NOTHING,
     PROGRESSIVE_ITEMS,
     STARTING_ITEMS,
     VANILLA_LOCATIONS,
@@ -106,7 +106,9 @@ class MetroidDreadWorld(World):
             plan["pool"].remove(item)
             plan["starting"].append(item)
 
-        for item_name in sorted(STARTING_ITEMS) + plan["starting"]:
+        starting_energy = (["Energy Tank"] * self.options.starting_energy_tanks.value
+                           + ["Energy Part"] * self.options.starting_energy_parts.value)
+        for item_name in sorted(STARTING_ITEMS) + plan["starting"] + starting_energy:
             self.multiworld.push_precollected(self.create_item(item_name))
 
     def create_item(self, name: str) -> DreadItem:
@@ -154,11 +156,36 @@ class MetroidDreadWorld(World):
                 if getattr(self.options, option)
                 for tier, member in enumerate(PROGRESSIVE_ITEMS[progressive], 1)}
 
+    def expansion_counts(self) -> Dict[str, int]:
+        """
+        The expansions in the pool, from the Pickup Pool options. Missile Tanks are trimmed so the pool
+        fits the locations (before Randovania's Nothing pickups fill what's left).
+        """
+        options = self.options
+        counts = {
+            "Energy Tank": options.shuffled_energy_tanks.value, "Energy Part": options.shuffled_energy_parts.value,
+            "Missile+ Tank": options.missile_plus_tank_count.value,
+            "Power Bomb Tank": options.power_bomb_tank_count.value,
+            "Flash Shift Upgrade": options.flash_shift_upgrade_count.value,
+            "Speed Booster Upgrade": options.speed_booster_upgrade_count.value,
+        }
+        plan = self._pickup_plan()
+        room = (len(LOCATION_TABLE) - len(plan["pool"]) - len(plan["vanilla"]) - sum(counts.values())
+                - options.required_dna_count.value)
+        if room < 0:
+            raise OptionError(f"Metroid Dread: {self.player_name}'s pool has {len(LOCATION_TABLE) - room} items for "
+                              f"{len(LOCATION_TABLE)} locations, even without Missile Tanks. Shuffle fewer expansions.")
+        counts[FILLER_ITEM_NAME] = min(options.missile_tank_count.value, room)
+        return counts
+
     def obtainable_items(self) -> Dict[str, int]:
         """Every item the logic can count on for this player: upgrades as planned, expansions, DNA."""
         plan = self._pickup_plan()
-        counts: Dict[str, int] = {**dict.fromkeys(STARTING_ITEMS, 1), **EXPANSION_COUNTS,
-                                  FILLER_ITEM_NAME: LOGICAL_MISSILE_TANKS}
+        expansions = self.expansion_counts()
+        counts: Dict[str, int] = {**dict.fromkeys(STARTING_ITEMS, 1), **expansions,
+                                  FILLER_ITEM_NAME: min(LOGICAL_MISSILE_TANKS, expansions[FILLER_ITEM_NAME])}
+        counts["Energy Tank"] += self.options.starting_energy_tanks.value
+        counts["Energy Part"] += self.options.starting_energy_parts.value
         counts.update({f"Metroid DNA {i}": 1 for i in range(1, self.options.required_dna_count.value + 1)})
         for item in plan["pool"] + plan["starting"] + list(plan["vanilla"].values()):
             counts[item] = counts.get(item, 0) + 1
@@ -279,6 +306,11 @@ class MetroidDreadWorld(World):
         return {
             "starting_missiles": self.options.starting_missiles.value,
             "pickup_model_style": self.options.pickup_model_style.value,
+            # Ammo amounts and counts (the client gives them, the patcher and tracker show them).
+            **{option: getattr(self.options, option).value for option in (
+                "power_bomb_ammo", "power_bomb_tank_ammo", "missile_tank_ammo", "missile_plus_tank_ammo",
+                "flash_shift_upgrades_included", "flash_shift_upgrade_amount")},
+            "expansion_counts": self.expansion_counts(),
             "energy_per_tank": self.options.energy_per_tank.value,
             # The patcher and the tracker need the Energy options too, by their option names.
             **{option: getattr(self.options, option).value for option in (
@@ -351,26 +383,19 @@ class MetroidDreadWorld(World):
 
     # ── Internal helpers ─────────────────────────────────────────────────────────
 
-    def _get_precollected_names(self) -> set:
-        return {item.name for item in self.multiworld.precollected_items[self.player]}
-
     def _build_item_pool(self) -> List[DreadItem]:
         """
         Construct an item pool that fills every location exactly once.
 
-        Vanilla item counts (derived from Randovania pickup_database):
-          - the 23 upgrades the Pickup Pool options shuffle (as progressive items where chosen;
-            starting, Vanilla and Excluded ones aren't in the pool)
-          - 8 Energy Tanks
-          - 16 Energy Parts
-          - 11 Missile+ Tanks
-          - 13 Power Bomb Tanks
-          - Missile Tanks fill remaining slots; the first LOGICAL_MISSILE_TANKS
-            count for logic, the rest are filler
-          - Metroid DNA × required_dna_count (replaces an equal number of Missile Tanks)
+        As the Pickup Pool options set it, like Randovania's:
+          - the 23 upgrades they shuffle (as progressive items where chosen; starting, Vanilla
+            and Excluded ones aren't in the pool)
+          - the expansions they count (expansion_counts()); the first LOGICAL_MISSILE_TANKS
+            Missile Tanks count for logic, the rest are filler
+          - Metroid DNA × required_dna_count
+          - Nothing in whatever locations are left
 
         """
-        precollected = self._get_precollected_names()
         pool: List[DreadItem] = []
 
         total_locations = len(LOCATION_TABLE)
@@ -381,31 +406,21 @@ class MetroidDreadWorld(World):
             pool.append(self.create_item(name))
         vanilla = len(self._pickup_plan()["vanilla"])   # locked in create_items: they take a location each
 
-        # ── Expansions ───────────────────────────────────────────────────────────
-        # Leave out expansions already precollected (start_inventory)
-        for name, count in EXPANSION_COUNTS.items():
-            if name in precollected:
-                count = 0
-            for _ in range(count):
-                pool.append(self.create_item(name))
+        # ── Expansions, as many as the Pickup Pool options say ───────────────────
+        for name, count in self.expansion_counts().items():
+            for i in range(count):
+                item = self.create_item(name)
+                if name == FILLER_ITEM_NAME and i < LOGICAL_MISSILE_TANKS:
+                    item.classification = ItemClassification.progression_skip_balancing
+                pool.append(item)
 
         # ── Metroid DNA ──────────────────────────────────────────────────────────
         for i in range(1, dna_count + 1):
             pool.append(self.create_item(f"Metroid DNA {i}"))
 
-        # ── Fill remaining slots with Missile Tanks ──────────────────────────────
-        # DNA placed at preferred locations (create_items) still fills a location.
+        # ── Nothing in the locations left over, as in Randovania ─────────────────
+        # (DNA placed at preferred locations in create_items still fills a location.)
         remaining = total_locations - vanilla - len(pool)
-        if remaining < 0:
-            raise RuntimeError(
-                f"Metroid Dread: item pool ({len(pool)}) exceeds "
-                f"location count ({total_locations}). "
-                "Check options and precollected items."
-            )
-        for i in range(remaining):
-            item = self.create_item(FILLER_ITEM_NAME)
-            if i < LOGICAL_MISSILE_TANKS:
-                item.classification = ItemClassification.progression_skip_balancing
-            pool.append(item)
-
+        assert remaining >= 0, "expansion_counts() keeps the pool within the locations"
+        pool += [self.create_item(NOTHING) for _ in range(remaining)]
         return pool

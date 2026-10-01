@@ -41,7 +41,8 @@ class Impossible:
 
 IMPOSSIBLE = Impossible()
 
-POWER_BOMB_AMMO = 2          # ammo that comes with the Power Bomb item (Randovania default)
+# Items the logic counts as amounts: needed amounts are in "min", or as "has" for at least one.
+AMOUNT_ITEMS = {"Flash Shift Upgrade"}
 
 _LOCATION_BY_INDEX = {ap_id - DREAD_LOCATION_BASE: name for name, ap_id in LOCATION_TABLE.items()}
 _logic: Optional[dict[str, Any]] = None
@@ -72,6 +73,13 @@ class _RuleBuilder:
     def __init__(self, world: "MetroidDreadWorld", damage_reductions: dict[str, dict[str, float]]) -> None:
         self.player = world.player
         self.starting_missiles = world.options.starting_missiles.value
+        options = world.options
+        self.missile_tank_ammo = options.missile_tank_ammo.value
+        self.missile_plus_tank_ammo = options.missile_plus_tank_ammo.value
+        self.power_bomb_ammo = options.power_bomb_ammo.value
+        self.power_bomb_tank_ammo = options.power_bomb_tank_ammo.value
+        self.flash_upgrades_included = options.flash_shift_upgrades_included.value
+        self.flash_upgrade_amount = options.flash_shift_upgrade_amount.value
         self.energy_per_tank = world.options.energy_per_tank.value
         self.immediate_parts = bool(world.options.immediate_energy_parts.value)
         self.damage_strictness = DamageStrictness.multipliers[world.options.damage_strictness.value]
@@ -91,15 +99,20 @@ class _RuleBuilder:
 
     def quantity(self, state: CollectionState, key: str) -> int:
         p = self.player
+        # Ammo and upgrades only count with their main item, as Randovania's do.
         if key == "@missile_ammo":
             if not state.has("Missiles", p):
                 return 0
-            return (self.starting_missiles + 2 * state.count("Missile Tank", p)
-                    + 10 * state.count("Missile+ Tank", p))
+            return (self.starting_missiles + self.missile_tank_ammo * state.count("Missile Tank", p)
+                    + self.missile_plus_tank_ammo * state.count("Missile+ Tank", p))
         if key == "@power_bomb_ammo":
             if not state.has("Power Bomb", p):
                 return 0
-            return POWER_BOMB_AMMO + state.count("Power Bomb Tank", p)
+            return self.power_bomb_ammo + self.power_bomb_tank_ammo * state.count("Power Bomb Tank", p)
+        if key == "Flash Shift Upgrade":
+            if not state.has("Flash Shift", p):
+                return 0
+            return self.flash_upgrades_included + self.flash_upgrade_amount * state.count(key, p)
         return state.count(key, p)
 
     def energy(self, state: CollectionState) -> int:
@@ -129,9 +142,10 @@ class _RuleBuilder:
 
     def alternative(self, alt: dict[str, Any]) -> Rule:
         p = self.player
-        has = tuple(name for name in alt.get("has", ()) if name not in self.tiers)
+        has = tuple(name for name in alt.get("has", ()) if name not in self.tiers and name not in AMOUNT_ITEMS)
         tiers = tuple(self.tiers[name] for name in alt.get("has", ()) if name in self.tiers)
-        minimum = tuple(alt.get("min", {}).items())
+        minimum = tuple({**{name: 1 for name in alt.get("has", ()) if name in AMOUNT_ITEMS},
+                         **alt.get("min", {})}.items())
         damage = tuple(alt.get("damage", {}).items())
         dna = self.dna_required if alt.get("dna") else 0
 

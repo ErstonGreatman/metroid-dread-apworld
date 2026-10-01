@@ -152,6 +152,8 @@ ITEM_PROGRESSION: Dict[str, List[Tuple[str, int]]] = {
     "Missile+ Tank":        [("ITEM_WEAPON_MISSILE_MAX", 10)],
     "Power Bomb Tank":      [("ITEM_WEAPON_POWER_BOMB_MAX", 1)],
     "Flash Shift Upgrade":  [("ITEM_UPGRADE_FLASH_SHIFT_CHAIN", 1)],
+    "Speed Booster Upgrade": [("ITEM_UPGRADE_SPEED_BOOST_CHARGE", 1)],
+    "Nothing":              [("ITEM_NONE", 0)],
     **{
         f"Metroid DNA {i}": [(f"ITEM_RANDO_ARTIFACT_{i}", 1)]
         for i in range(1, 13)
@@ -203,15 +205,31 @@ _SCENARIO_NAMES = {
 # Lua helpers
 # ---------------------------------------------------------------------------
 
-def _progression_stages(item_name: str) -> Optional[List[List[Tuple[str, int]]]]:
+def _amounts(slot_data: Dict[str, Any]) -> Dict[str, List[Tuple[str, int]]]:
+    """The items whose amounts the Pickup Pool options set (defaults: Randovania's, for older seeds)."""
+    get = slot_data.get
+    return {
+        "Missile Tank":          [("ITEM_WEAPON_MISSILE_MAX", get("missile_tank_ammo", 2))],
+        "Missile+ Tank":         [("ITEM_WEAPON_MISSILE_MAX", get("missile_plus_tank_ammo", 10))],
+        "Power Bomb Tank":       [("ITEM_WEAPON_POWER_BOMB_MAX", get("power_bomb_tank_ammo", 1))],
+        "Power Bomb":            [("ITEM_WEAPON_POWER_BOMB", 1), ("ITEM_WEAPON_POWER_BOMB_MAX", get("power_bomb_ammo", 2))],
+        # Flash Shift comes with Flash Shift Upgrades (extra flashes in a row), as in Randovania.
+        "Flash Shift":           [("ITEM_GHOST_AURA", 1),
+                                  ("ITEM_UPGRADE_FLASH_SHIFT_CHAIN", get("flash_shift_upgrades_included", 2))],
+        "Flash Shift Upgrade":   [("ITEM_UPGRADE_FLASH_SHIFT_CHAIN", get("flash_shift_upgrade_amount", 1))],
+    }
+
+
+def _progression_stages(item_name: str, slot_data: Dict[str, Any]) -> Optional[List[List[Tuple[str, int]]]]:
     """
     The stages RL.ReceivePickup gives for an item: one, or for a progressive item one per upgrade
     in order (the game grants the first stage whose first item Samus lacks).
     """
     from worlds.metroid_dread.Items import PROGRESSIVE_ITEMS
+    items = {**ITEM_PROGRESSION, **_amounts(slot_data)}
     if item_name in PROGRESSIVE_ITEMS:
-        return [ITEM_PROGRESSION[member] for member in PROGRESSIVE_ITEMS[item_name]]
-    resources = ITEM_PROGRESSION.get(item_name)
+        return [items[member] for member in PROGRESSIVE_ITEMS[item_name]]
+    resources = items.get(item_name)
     return [resources] if resources else None
 
 
@@ -879,7 +897,7 @@ class MetroidDreadContext(CommonContext):
             network_item = self.items_received[num_received]
             item_name = self.item_names.lookup_in_game(network_item.item)
             sender_name = self.player_names.get(network_item.player, f"Player{network_item.player}")
-            stages = _progression_stages(item_name)
+            stages = _progression_stages(item_name, getattr(self, "slot_data", None) or {})
 
             unknown = stages is None
             if unknown:

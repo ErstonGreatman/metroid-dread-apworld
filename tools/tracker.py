@@ -20,12 +20,9 @@ UPGRADE_GROUPS: List[tuple[str, List[str]]] = [
     ("Movement", ["Slide", "Flash Shift", "Speed Booster", "Spin Boost", "Space Jump", "Screw Attack"]),
     ("Aeion", ["Phantom Cloak", "Pulse Radar"]),
 ]
-# Expansions and how many the item pool holds (Missile Tanks vary with the options).
-EXPANSIONS: List[tuple[str, Optional[int]]] = [
-    ("Energy Tank", 8), ("Energy Part", 16), ("Missile Tank", None), ("Missile+ Tank", 11),
-    ("Power Bomb Tank", 13),
-]
-POWER_BOMB_AMMO = 2   # ammo that comes with the Power Bomb item
+# The expansions the Items tab lists; how many the pool holds comes from the slot data.
+EXPANSIONS = ["Energy Tank", "Energy Part", "Missile Tank", "Missile+ Tank", "Power Bomb Tank",
+              "Flash Shift Upgrade", "Speed Booster Upgrade"]
 
 
 def area_of(location_name: str) -> str:
@@ -85,10 +82,18 @@ class TrackerState:
                  logic: Optional[DreadLogic]) -> None:
         from worlds.metroid_dread.Locations import LOCATION_TABLE
 
+        starting_items = list(starting_items)
         self.items = collections.Counter(starting_items)
         self.items.update(received_items)
         self.starting_missiles = int(slot_data.get("starting_missiles", 15))
         self.energy_per_tank = int(slot_data.get("energy_per_tank", 100))
+        self.slot_data = slot_data   # ammo amounts and expansion counts (older seeds: Randovania's defaults)
+        # How many of each expansion the pool holds, and Samus starts with (None: unknown, older seeds).
+        self.expansion_totals: Dict[str, Optional[int]] = dict(slot_data.get("expansion_counts") or {
+            "Energy Tank": 8, "Energy Part": 16, "Missile+ Tank": 11, "Power Bomb Tank": 13})
+        starting = collections.Counter(starting_items)
+        for name, total in self.expansion_totals.items():
+            self.expansion_totals[name] = total + starting[name]
         self.immediate_parts = bool(slot_data.get("immediate_energy_parts", True))
         self.dna_required = int(slot_data.get("required_dna_count", 0))
         self.checked = set(checked)
@@ -114,11 +119,16 @@ class TrackerState:
     def max_missiles(self) -> int:
         if not self.has("Missiles"):
             return 0
-        return self.starting_missiles + 2 * self.items["Missile Tank"] + 10 * self.items["Missile+ Tank"]
+        get = self.slot_data.get
+        return (self.starting_missiles + get("missile_tank_ammo", 2) * self.items["Missile Tank"]
+                + get("missile_plus_tank_ammo", 10) * self.items["Missile+ Tank"])
 
     @property
     def max_power_bombs(self) -> int:
-        return POWER_BOMB_AMMO + self.items["Power Bomb Tank"] if self.has("Power Bomb") else 0
+        if not self.has("Power Bomb"):
+            return 0
+        get = self.slot_data.get
+        return get("power_bomb_ammo", 2) + get("power_bomb_tank_ammo", 1) * self.items["Power Bomb Tank"]
 
     @property
     def dna(self) -> int:

@@ -131,10 +131,20 @@ def _build_starting_items(patch: dict) -> dict[str, int]:
     for progressive, members in _PROGRESSIVE_ITEMS.items():
         count = names.count(progressive)
         names = [name for name in names if name != progressive] + members[:count]
+    amounts = {
+        "Power Bomb": {"ITEM_WEAPON_POWER_BOMB": 1, "ITEM_WEAPON_POWER_BOMB_MAX": slot_data.get("power_bomb_ammo", 2)},
+        "Flash Shift": {"ITEM_GHOST_AURA": 1,
+                        "ITEM_UPGRADE_FLASH_SHIFT_CHAIN": slot_data.get("flash_shift_upgrades_included", 2)},
+        "Missile Tank": {"ITEM_WEAPON_MISSILE_MAX": slot_data.get("missile_tank_ammo", 2)},
+        "Missile+ Tank": {"ITEM_WEAPON_MISSILE_MAX": slot_data.get("missile_plus_tank_ammo", 10)},
+        "Power Bomb Tank": {"ITEM_WEAPON_POWER_BOMB_MAX": slot_data.get("power_bomb_tank_ammo", 1)},
+        "Flash Shift Upgrade": {"ITEM_UPGRADE_FLASH_SHIFT_CHAIN": slot_data.get("flash_shift_upgrade_amount", 1)},
+        "Speed Booster Upgrade": {"ITEM_UPGRADE_SPEED_BOOST_CHARGE": 1},
+    }
     for item_name in names:
         if item_name == "Missiles":
             continue  # already handled above
-        ids = _STARTING_ITEM_IDS.get(item_name, {})
+        ids = amounts.get(item_name) or _STARTING_ITEM_IDS.get(item_name, {})
         for item_id, qty in ids.items():
             starting[item_id] = starting.get(item_id, 0) + qty
 
@@ -148,12 +158,15 @@ def _constant_damage(slot_data: dict) -> dict[str, Optional[int]]:
             for kind in ("heat", "cold", "lava")}
 
 
-def _acquired_text(item: str, energy_per_tank: float, immediate_parts: bool) -> str:
-    """Dread's own pickup message for our items (as Randovania writes it)."""
+def _acquired_text(item: str, energy_per_tank: float, immediate_parts: bool, slot_data: dict) -> str:
+    """Dread's own pickup message for our items (as Randovania writes it), with the seed's amounts."""
+    get = slot_data.get
     expansions = {
-        "Missile Tank":    "Missile Tank acquired.\nMissile capacity increased by 2.",
-        "Missile+ Tank":   "Missile+ Tank acquired.\nMissile capacity increased by 10.",
-        "Power Bomb Tank": "Power Bomb Tank acquired.\nPower Bomb capacity increased by 1.",
+        "Missile Tank":    f"Missile Tank acquired.\nMissile capacity increased by {get('missile_tank_ammo', 2)}.",
+        "Missile+ Tank":   f"Missile+ Tank acquired.\nMissile capacity increased by {get('missile_plus_tank_ammo', 10)}.",
+        "Power Bomb Tank": (f"Power Bomb Tank acquired.\nPower Bomb capacity increased by "
+                            f"{get('power_bomb_tank_ammo', 1)}."),
+        "Nothing":         "Nothing acquired.",
         "Energy Tank":     f"Energy Tank acquired.\nEnergy capacity increased by {energy_per_tank:g}.",
         # With immediate Energy Parts each part adds a quarter tank right away; otherwise Dread's own text.
         "Energy Part":     (f"Energy Part acquired.\nEnergy capacity increased by {energy_per_tank / 4:g}."
@@ -162,14 +175,15 @@ def _acquired_text(item: str, energy_per_tank: float, immediate_parts: bool) -> 
     return expansions.get(item, f"{item} acquired.")
 
 
-def _pickup_caption(pickup_entry: dict, player: int, energy_per_tank: float, immediate_parts: bool) -> str:
+def _pickup_caption(pickup_entry: dict, player: int, energy_per_tank: float, immediate_parts: bool,
+                    slot_data: dict) -> str:
     """The text shown when Samus collects the pickup."""
     item = pickup_entry.get("ap_item_name")
     if not item:
         return "Archipelago Item"
     if pickup_entry.get("ap_item_player") == player:
         # The client then delivers the item without a second popup.
-        return _acquired_text(item, energy_per_tank, immediate_parts)
+        return _acquired_text(item, energy_per_tank, immediate_parts, slot_data)
     return f"Found {pickup_entry['ap_item_player_name']}'s {item}."
 
 
@@ -187,7 +201,7 @@ _MODELS: dict[str, list[str]] = {
     "Spin Boost": ["powerup_doublejump"], "Space Jump": ["powerup_spacejump"], "Screw Attack": ["powerup_screwattack"],
     "Energy Tank": ["item_energytank"], "Energy Part": ["item_energyfragment"], "Missile Tank": ["item_missiletank"],
     "Missile+ Tank": ["item_missiletankplus"], "Power Bomb Tank": ["item_powerbombtank"],
-    "Flash Shift Upgrade": ["item_flashshiftupgrade"],
+    "Flash Shift Upgrade": ["item_flashshiftupgrade"], "Speed Booster Upgrade": ["item_speedboostupgrade"],
     "Progressive Beam": ["powerup_widebeam", "powerup_plasmabeam", "powerup_wavebeam"],
     "Progressive Charge Beam": ["powerup_chargebeam", "powerup_diffusionbeam"],
     "Progressive Missile": ["powerup_supermissile", "powerup_icemissile"],
@@ -213,7 +227,8 @@ def _shown_item(pickup_entry: dict) -> Optional[str]:
 
 
 def _build_pickup_entry(pickup_entry: dict, game_meta: dict, player: int,
-                        energy_per_tank: float, immediate_parts: bool, style: Optional[int]) -> dict[str, Any]:
+                        energy_per_tank: float, immediate_parts: bool, style: Optional[int],
+                        slot_data: dict) -> dict[str, Any]:
     """
     Build one open-dread-rando pickup entry for a remote (AP) pickup. style is the Pickup Model
     Style, or None for patch files from before it (every pickup an item sphere).
@@ -221,9 +236,10 @@ def _build_pickup_entry(pickup_entry: dict, game_meta: dict, player: int,
     pickup_type = game_meta["pickup_type"]
     real = _shown_item(pickup_entry)
     visual = pickup_entry.get("visual_item")   # the stand-in when the model is hidden (None: item sphere)
-    caption = _pickup_caption(pickup_entry, player, energy_per_tank, immediate_parts)
+    caption = _pickup_caption(pickup_entry, player, energy_per_tank, immediate_parts, slot_data)
     if style == _HIDE_ALL:   # the stand-in's message, as Randovania
-        caption = _acquired_text(visual, energy_per_tank, immediate_parts) if visual else "Nothing acquired."
+        caption = (_acquired_text(visual, energy_per_tank, immediate_parts, slot_data) if visual
+                   else "Nothing acquired.")
 
     entry: dict[str, Any] = {
         "pickup_type": pickup_type,
@@ -290,7 +306,7 @@ def _build_patch_data(patch: dict, pickup_data: dict[int, dict]) -> dict[str, An
             continue
         pickups_list.append(_build_pickup_entry(pickup_entry, game_meta, patch["player"],
                                                 float(slot_data["energy_per_tank"]), immediate_parts,
-                                                slot_data.get("pickup_model_style")))
+                                                slot_data.get("pickup_model_style"), slot_data))
 
     return {
         "configuration_identifier": patch["layout_uuid"],
@@ -329,8 +345,9 @@ def _build_patch_data(patch: dict, pickup_data: dict[int, dict]) -> dict[str, An
         },
         "energy_per_tank":          float(slot_data["energy_per_tank"]),
         "immediate_energy_parts":   immediate_parts,
-        "has_flash_upgrades":       False,
-        "has_speed_upgrades":       False,
+        # Whether the Samus menu shows these upgrades: when the pool has any, as in Randovania.
+        "has_flash_upgrades":       slot_data.get("expansion_counts", {}).get("Flash Shift Upgrade", 0) > 0,
+        "has_speed_upgrades":       slot_data.get("expansion_counts", {}).get("Speed Booster Upgrade", 0) > 0,
         "enable_remote_lua":        True,
         # Same as Randovania with its network mod enabled: Ryujinx folder layout
         # (<mods_dir>/DreadRandovania/{romfs,exefs}, also what Eden uses), and
