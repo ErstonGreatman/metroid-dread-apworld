@@ -10,6 +10,10 @@ alternatives (any may be satisfied); each alternative combines:
     dna     the configured number of Metroid DNA
     tricks  tricks needed, each at a minimum level (Randovania short name -> 1..5);
             alternatives above the player's trick levels are left out
+    high_danger  a highly dangerous route, left out unless the player allows them
+    no_high_danger  a route only open while highly dangerous logic is off
+Damage amounts are the database's own (Randovania's Strict); the player's Damage
+Strictness multiplies them.
 """
 from __future__ import annotations
 
@@ -21,7 +25,7 @@ from BaseClasses import CollectionState, ItemClassification, LocationProgressTyp
 
 from .Items import ITEM_TABLE, DreadItem
 from .Locations import DREAD_LOCATION_BASE, LOCATION_TABLE, DreadLocation
-from .Options import ENVIRONMENT_DAMAGE_OPTIONS, LOGIC_DAMAGE_PER_SECOND
+from .Options import ENVIRONMENT_DAMAGE_OPTIONS, LOGIC_DAMAGE_PER_SECOND, DamageStrictness
 from .TrickOptions import TRICK_OPTIONS
 
 if TYPE_CHECKING:
@@ -69,6 +73,8 @@ class _RuleBuilder:
         self.starting_missiles = world.options.starting_missiles.value
         self.energy_per_tank = world.options.energy_per_tank.value
         self.immediate_parts = bool(world.options.immediate_energy_parts.value)
+        self.damage_strictness = DamageStrictness.multipliers[world.options.damage_strictness.value]
+        self.high_danger = bool(world.options.allow_highly_dangerous_logic.value)
         # How the exported heat/cold/lava amounts scale with the player's damage per second;
         # None where the damage isn't constant, so no amount of energy is enough unprotected.
         self.damage_scale: dict[str, Optional[float]] = {
@@ -110,7 +116,7 @@ class _RuleBuilder:
                     return float("inf")   # damage that scales up over time: only full protection will do
                 continue
             total += amount * multiplier * scale
-        return total
+        return total * self.damage_strictness
 
     def alternative(self, alt: dict[str, Any]) -> Rule:
         p = self.player
@@ -133,19 +139,21 @@ class _RuleBuilder:
 
         return rule
 
-    def allows_tricks(self, alt: dict[str, Any]) -> bool:
-        """Whether the player's trick levels allow this alternative."""
+    def allows(self, alt: dict[str, Any]) -> bool:
+        """Whether the player's trick levels (and highly dangerous logic setting) allow this alternative."""
+        if alt.get("high_danger" if not self.high_danger else "no_high_danger"):
+            return False
         return all(self.trick_levels.get(trick, 0) >= level for trick, level in alt.get("tricks", {}).items())
 
     def build(self, requirement: Optional[list[dict[str, Any]]]) -> Optional[Rule] | Impossible:
         """None = always accessible; IMPOSSIBLE = never (every alternative needs tricks the player hasn't)."""
         if requirement is None:
             return None
-        allowed = [alt for alt in requirement if self.allows_tricks(alt)]
+        allowed = [alt for alt in requirement if self.allows(alt)]
         if not allowed:
             return IMPOSSIBLE
-        if any(alt.keys() <= {"tricks"} for alt in allowed):
-            return None                       # only needs tricks the player has
+        if any(alt.keys() <= {"tricks", "high_danger", "no_high_danger"} for alt in allowed):
+            return None                       # only needs tricks (or danger) the player allows
         alternatives = [self.alternative(alt) for alt in allowed]
         if len(alternatives) == 1:
             return alternatives[0]

@@ -75,3 +75,11 @@ LOGICAL_MISSILE_TANKS = 20
 
 # Samus always starts with these.
 STARTING_ITEMS = {"Slide", "Missiles"}
+
+
+# The major items for Major/Minor Split: they only go to major locations in this world. Randovania's
+# "major" category, except Missile+ Tanks: with them, its 44 majors nearly fill the 45 major locations,
+# which Archipelago's fill can't manage. The rest (expansions, DNA) can go anywhere.
+MAJOR_ITEMS = frozenset(name for name, data in ITEM_TABLE.items()
+                        if data.max_capacity == 1 and not name.startswith("Metroid DNA")
+                        and name != "Flash Shift Upgrade") | {"Energy Tank"}

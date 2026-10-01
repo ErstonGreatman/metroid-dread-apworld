@@ -55,9 +55,8 @@ def dread_options() -> Dict[str, Type[Option]]:
     from worlds.metroid_dread import Options as dread, TrickOptions as tricks
     # type_hints resolves the annotations, which Archipelago's Options module leaves as strings.
     options = {name: option for name, option in dread.MetroidDreadOptions.type_hints.items()
-               if (issubclass(option, (Range, Toggle))
-                   and (option.__module__ == dread.__name__ or name == "death_link"))
-               or (issubclass(option, Choice) and option.__module__ == tricks.__name__)}
+               if (issubclass(option, (Range, Toggle, Choice))
+                   and option.__module__ in (dread.__name__, tricks.__name__)) or name == "death_link"}
     if "death_link" in options:
         options["death_link"] = options.pop("death_link")   # after the Dread options
     return options
@@ -273,15 +272,19 @@ class OptionsTab(MDBoxLayout):
 
     def _option_row(self, name: str, option: Type[Option], value: Any) -> MDBoxLayout:
         row = MDBoxLayout(orientation="horizontal", spacing=dp(12), size_hint_y=None, height=dp(36))
-        row.add_widget(_label(getattr(option, "display_name", name), size_hint_x=None, width=dp(160),
-                              pos_hint={"center_y": 0.5}))
+        name_label = _label(getattr(option, "display_name", name), size_hint_x=None, width=dp(160),
+                            pos_hint={"center_y": 0.5})
+        # A long name wraps; the row grows to fit it.
+        name_label.bind(height=lambda _, height: setattr(row, "height", max(dp(36), height)))
+        row.add_widget(name_label)
         if issubclass(option, Toggle):
             widget = MDSwitch(pos_hint={"center_y": 0.5})
             widget.active = bool(value)   # not in the constructor: its handler needs the built switch
             row.add_widget(widget)
             row.add_widget(Widget())
         elif issubclass(option, Choice):
-            # A trick: a slider stepping through just the levels this trick has, like Randovania's.
+            # A slider stepping through the choices, like Randovania's trick levels (a trick has
+            # just the levels it uses).
             levels = sorted(option.name_lookup)
             widget = MDSlider(MDSliderHandle(), min=0, max=len(levels) - 1, step=1, pos_hint={"center_y": 0.5})
             widget.levels = levels
@@ -707,7 +710,7 @@ class OptionsTab(MDBoxLayout):
                 continue
             if issubclass(option, Choice):
                 level = widget.levels[int(widget.value)]
-                if level != option.default:   # only the tricks turned on, by name: "intermediate"
+                if level != option.default:   # only changed choices, by name: "intermediate", "lenient"
                     values[name] = option.name_lookup[level]
                 continue
             text = widget.text.strip()

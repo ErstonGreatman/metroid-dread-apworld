@@ -1,6 +1,8 @@
 from dataclasses import dataclass, fields
 from Options import (
+    Choice,
     DeathLink,
+    Toggle,
     DefaultOnToggle,
     OptionGroup,
     PerGameCommonOptions,
@@ -9,6 +11,40 @@ from Options import (
 )
 
 from .TrickOptions import TrickOptions
+
+
+class AllowHighlyDangerousLogic(Toggle):
+    """
+    WARNING: can make the game unbeatable, for the whole multiworld. Allows Randovania's highly
+    dangerous routes. Some let you trigger an event early (such as Ghavoran's Chozo-X) that
+    permanently closes routes the logic still counts on, so items placed beyond them may be lost
+    for good; warping to the start doesn't help. Off by default; only for players who know Dread's
+    events well, ideally in solo games.
+    """
+    display_name = "Allow Highly Dangerous Logic"
+
+
+class DamageStrictness(Choice):
+    """
+    How much energy the logic expects you to need to take damage, as in Randovania: Strict expects
+    exactly the damage Randovania's database lists, Medium 1.5 times that, Lenient twice.
+    """
+    display_name = "Damage Strictness"
+    option_strict = 0
+    option_medium = 1
+    option_lenient = 2
+    default = 1
+    multipliers = {option_strict: 1.0, option_medium: 1.5, option_lenient: 2.0}
+
+
+class MajorMinorSplit(Toggle):
+    """
+    Like Randovania's: your major items (upgrades and Energy Tanks) are placed at your major locations,
+    where the original game has an upgrade, Energy Tank or Missile+ Tank. They stay in your own world;
+    the remaining major locations, and every minor one, can hold anything, including other players'
+    items. With 12 Metroid DNA preferring E.M.M.I. and bosses there isn't room for the majors.
+    """
+    display_name = "Major/Minor Split"
 
 
 class StartingMissiles(Range):
@@ -185,6 +221,9 @@ class MetroidDreadOptions(PerGameCommonOptions, TrickOptions):   # TrickOptions:
     cold_damage_per_second: ColdDamagePerSecond
     constant_lava_damage: ConstantLavaDamage
     lava_damage_per_second: LavaDamagePerSecond
+    allow_highly_dangerous_logic: AllowHighlyDangerousLogic
+    damage_strictness: DamageStrictness
+    major_minor_split: MajorMinorSplit
     required_dna_count: RequiredDNACount
     prefer_emmi: PreferEMMI
     prefer_major_bosses: PreferMajorBosses
@@ -198,6 +237,7 @@ class MetroidDreadOptions(PerGameCommonOptions, TrickOptions):   # TrickOptions:
 # by the client's Options tab (its sub-tabs, in this order, plus its Location Pool).
 dread_option_groups = [
     OptionGroup("Trick Level", [field.type for field in fields(TrickOptions)], start_collapsed=True),
+    OptionGroup("Generation", [AllowHighlyDangerousLogic, DamageStrictness, MajorMinorSplit]),
     OptionGroup("Hints", [EnableRandomHints]),
     OptionGroup("Goal", [RequiredDNACount, PreferEMMI, PreferMajorBosses]),
     OptionGroup("Pickup Pool", [StartingMissiles, ShufflePulseRadar, ShufflePhantomCloak, ShuffleScrewAttack]),

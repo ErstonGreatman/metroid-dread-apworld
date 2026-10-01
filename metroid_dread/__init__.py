@@ -2,22 +2,24 @@
 import pathlib
 import uuid
 from typing import Any, Dict, List
-from BaseClasses import ItemClassification, Tutorial
+from BaseClasses import CollectionState, ItemClassification, Location, LocationProgressType, Tutorial
 from Options import OptionError
 
 from worlds.AutoWorld import WebWorld, World
+from Fill import FillError, fill_restrictive
 
 from .Items import (
     FILLER_ITEM_NAME,
     ITEM_TABLE,
     LOGICAL_MISSILE_TANKS,
+    MAJOR_ITEMS,
     STARTING_ITEMS,
     DreadItem,
 )
 from .Container import PATCH_FILE_ENDING, MetroidDreadContainer
 from .Hints import dna_hints, navigation_hints
 from .Locations import LOCATION_TABLE, DREAD_LOCATION_BASE, preferred_dna_locations
-from .Logic import completion_rule, create_regions
+from .Logic import completion_rule, create_regions, load_logic
 from .Options import MetroidDreadOptions, dread_option_groups
 from .Presets import dread_options_presets
 from .TrickOptions import TRICK_OPTIONS
@@ -134,6 +136,76 @@ class MetroidDreadWorld(World):
     def set_rules(self) -> None:
         # Access rules are attached while building regions from data/logic.json.
         self.multiworld.completion_condition[self.player] = completion_rule(self)
+
+
+    def pre_fill(self) -> None:
+        if self.options.major_minor_split:
+            self._place_majors()
+
+    def _place_majors(self) -> None:
+        """
+        Like Randovania's Major/Minor Split: this player's major items go to this world's major
+        locations, placed here before the main fill (which can't reliably honour such a rule).
+        """
+        major_indices = set(load_logic()["major_pickups"])
+        majors = [item for item in self.multiworld.itempool
+                  if item.player == self.player and item.name in MAJOR_ITEMS]
+        for item in majors:
+            self.multiworld.itempool.remove(item)
+        locations = [location for location in self.multiworld.get_unfilled_locations(self.player)
+                     if location.address - DREAD_LOCATION_BASE in major_indices]
+        usable = [location for location in locations if location.progress_type != LocationProgressType.EXCLUDED]
+        if len(majors) > len(usable):
+            raise OptionError(
+                f"Metroid Dread: {self.player_name}'s Major/Minor Split needs {len(majors)} major locations, but "
+                f"only {len(usable)} are free (Metroid DNA preferring E.M.M.I. and bosses takes some, as do "
+                "pickups set to no progression or out of reach of your tricks). Require fewer DNA, or turn "
+                "the split off.")
+        self.random.shuffle(locations)
+        # Placed so each is reachable with the other majors and everything else in the multiworld except
+        # this world's progression expansions (assumed fill). Leaving those out means the majors never
+        # depend on them, so the main fill can always place them afterwards. Few major locations are
+        # reachable early (one with no majors at all), so the order matters: the items that open up
+        # the most major locations are placed last, into the earliest ones. Each major's weight is how
+        # many major locations it opens, randomised so seeds still vary.
+        base = CollectionState(self.multiworld)
+        for item in self.multiworld.itempool:
+            if not (item.player == self.player and item.advancement):
+                base.collect(item, prevent_sweep=True)
+        for world in self.multiworld.worlds.values():
+            for item in world.get_pre_fill_items():
+                base.collect(item, prevent_sweep=True)
+        base.sweep_for_advancements()
+
+        def reachable_without(skip: DreadItem) -> int:
+            state = base.copy()
+            for item in majors:
+                if item is not skip:
+                    state.collect(item, prevent_sweep=True)
+            state.sweep_for_advancements()
+            return sum(location.can_reach(state) for location in locations)
+
+        everything = len(locations)
+        impact = {id(item): everything - reachable_without(item) for item in majors}
+        attempts = 10
+        for attempt in range(attempts):
+            # Randomised weights first; the last attempt goes purely by impact.
+            noise = (lambda: self.random.uniform(0.5, 1.5)) if attempt < attempts - 1 else (lambda: 1.0)
+            weight = {id(item): impact[id(item)] * noise() for item in majors}
+            pool = sorted(majors, key=lambda item: weight[id(item)], reverse=True)   # placed from the end
+            placed: List[Location] = []
+            try:
+                fill_restrictive(self.multiworld, base, list(locations), pool, single_player_placement=True,
+                                 lock=True, on_place=placed.append, name="Metroid Dread Major/Minor Split")
+                return
+            except FillError:
+                if attempt == attempts - 1:
+                    raise
+                for location in placed:   # undo, and try another order
+                    if location.item is not None:
+                        location.item.location = None
+                        location.item = None
+                        location.locked = False
 
     def get_filler_item_name(self) -> str:
         return FILLER_ITEM_NAME

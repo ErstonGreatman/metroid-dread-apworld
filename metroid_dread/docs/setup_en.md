@@ -34,7 +34,7 @@ See the guide on setting up a basic YAML at the Archipelago setup guide:
 ### Where do I get a config file?
 
 On the Metroid Dread Client's **Options** tab, enter your player name, choose your options and click **Save YAML**.
-The options are grouped into categories like Randovania's (Trick Level, Location Pool, Goal, Pickup Pool, Energy, Other).
+The options are grouped into categories like Randovania's (Trick Level, Generation, Hints, Location Pool, Goal, Pickup Pool, Energy, Other).
 Its **Preset** menu fills everything in at once: **Everything shuffled** (the defaults) or **Prototype E.M.M.I.
 Skip**. The Player Options page offers the same presets. **Manage preset** saves, describes, shares and imports
 your own presets.
@@ -45,6 +45,9 @@ The options are:
 
 | Option | Description |
 |---|---|
+| Damage Strictness | How much energy the logic expects you to need for damage, as in Randovania: Strict (1×), Medium (1.5×, the default) or Lenient (2×). |
+| Major/Minor Split | Your upgrades and Energy Tanks are placed at your major locations (where the original game has an upgrade, Energy Tank or Missile+ Tank), in your own world. Off by default. |
+| Allow Highly Dangerous Logic | **Can make the game unbeatable for the whole multiworld.** Allows Randovania's highly dangerous routes, some of which let you trigger events early that close routes the logic still counts on. Off by default. |
 | Starting Missiles | Missiles Samus starts with, 1–30 (default 15). |
 | Immediate Energy Part | Each Energy Part raises maximum energy by a quarter tank right away (default on). Off: only every 4 parts count, as in the original game. |
 | Energy Per Tank | Energy gained per Energy Tank, 25–999 (default 100). Samus starts with this value minus 1. Only with Immediate Energy Part; otherwise 100. |

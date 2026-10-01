@@ -28,6 +28,13 @@ What gets exported
     EMMI blob in Artaria). Randovania's own flood fill with every such event
     triggered as early as possible still reaches every pickup, so triggering
     them never locks anything away; warp-to-start covers any remaining case.
+  * Damage amounts as in the database (Randovania's Strict damage strictness):
+    the world multiplies them by each player's Damage Strictness.
+  * Highly dangerous routes (Randovania's "HighDanger" setting) are kept,
+    flagged "high_danger", for the world to keep or drop per player; routes
+    only open while it is off are flagged "no_high_danger".
+  * Which pickups are at major locations ("major_pickups"), for the world's
+    Major/Minor Split.
   * Pickups Randovania can't reach without tricks are flagged "trick_only",
     with the nearest room reachable without tricks: when the player's tricks
     don't reach them, the world moves them there and only ever puts filler
@@ -60,14 +67,16 @@ ITEMS = {
 # Randovania ammo resources -> derived quantities computed by the world
 QUANTITIES = {"MissileAmmo": "@missile_ammo", "PBAmmo": "@power_bomb_ammo"}
 
-ITEM, TRICK = "ITEM", "TRICK"   # Randovania resource type names
+ITEM, TRICK, MISC = "ITEM", "TRICK", "MISC"   # Randovania resource type names
+HIGH_DANGER = "HighDanger"      # the misc resource "Allow highly dangerous logic" enables
 MAX_TRICK_LEVEL = 5             # Randovania's Ludicrous
 
 
-def _load(randovania_dir: str):
+def _load(randovania_dir: str, damage_strictness: float = 1.0):
     sys.path.insert(0, randovania_dir)
     import randovania
     from randovania.game.game_enum import RandovaniaGame
+    from randovania.layout.base.damage_strictness import LayoutDamageStrictness
     from randovania.layout.base.trick_level_configuration import TrickLevelConfiguration
     from randovania.layout.filtered_database import game_description_for_layout
     from randovania.layout.versioned_preset import VersionedPreset
@@ -76,7 +85,10 @@ def _load(randovania_dir: str):
     game_enum = RandovaniaGame.METROID_DREAD
     preset_path = pathlib.Path(randovania.__file__).parent / "games" / "dread" / "presets" / "starter_preset.rdvpreset"
     config = VersionedPreset.from_file_sync(preset_path).get_preset().configuration
-    config = dataclasses.replace(config, trick_level=TrickLevelConfiguration(False, {}, game_enum))
+    # Strict (1.0) = the database's own damage amounts, which the export uses: the world applies each
+    # player's strictness. (validate_logic.py builds the graph at the other strictnesses too.)
+    config = dataclasses.replace(config, trick_level=TrickLevelConfiguration(False, {}, game_enum),
+                                 damage_strictness=LayoutDamageStrictness(damage_strictness))
     game = game_description_for_layout(config).get_mutable()
     patches = game_enum.generator.base_patches_factory.create_base_patches(
         config, random.Random(0), game, False, 0, rng_required=False)
@@ -85,6 +97,12 @@ def _load(randovania_dir: str):
     # the tricks unset keeps them as requirements ("trick X at level N"), so the
     # world can apply each player's own trick levels.
     game_enum.generator.bootstrap.trick_resources_for_configuration = lambda *args, **kwargs: []
+    # Likewise HighDanger: left unset, its routes stay as requirements the world can allow.
+    bootstrap = game_enum.generator.bootstrap
+    misc_resources = bootstrap.misc_resources_for_configuration
+    bootstrap.misc_resources_for_configuration = lambda *args, **kwargs: [
+        (resource, amount) for resource, amount in misc_resources(*args, **kwargs)
+        if resource.short_name != HIGH_DANGER]
     start_state, logic = resolver.setup_resolver(game, config, patches)
     return randovania, game, start_state, logic.graph
 
@@ -107,11 +125,11 @@ def _convert_alternative(alt, db_damage) -> dict | None:
     minimum: dict[str, int] = {}
     damage: dict[str, int] = {}
     tricks: dict[str, int] = {}
-    dna = False
+    dna = high_danger = False
     amounts = {e.first for e in alt._other_resources}
 
     def add_resource(resource, amount: int) -> bool:
-        nonlocal dna
+        nonlocal dna, high_danger
         kind = _resource_kind(resource)
         if kind == ITEM:
             short = resource.short_name
@@ -129,6 +147,8 @@ def _convert_alternative(alt, db_damage) -> dict | None:
                 return False                          # item not in the AP pool
         elif kind == TRICK:                           # needs the trick at this level or higher
             tricks[resource.short_name] = max(tricks.get(resource.short_name, 0), amount)
+        elif kind == MISC and resource.short_name == HIGH_DANGER:
+            high_danger = True
         else:                                         # events and node resources
             has.add(_event_name(resource))
         return True
@@ -139,6 +159,19 @@ def _convert_alternative(alt, db_damage) -> dict | None:
     for entry in alt._other_resources:
         if not add_resource(mapping[entry.first], entry.second):
             return None
+    # The only "must not" condition kept: routes Randovania closes when highly dangerous logic is on.
+    # Routes for while an item is still missing are dropped: Archipelago's logic assumes collecting an
+    # item never closes a route. (Only 4 routes, all highly dangerous: "without Storm Missile" etc.)
+    negated = [mapping[index] for index in alt._negate_bitmask.get_set_bits()]
+    if any(_resource_kind(resource) == ITEM for resource in negated):
+        return None
+    # "Not yet" events are ignored (see the module docstring), but that was only checked without highly
+    # dangerous logic: its routes that need an event not to have happened yet are dropped instead.
+    if any(_resource_kind(r) == "EVENT" for r in negated) and any(
+            _resource_kind(mapping[i]) == MISC and mapping[i].short_name == HIGH_DANGER
+            for i in alt._set_bitmask.get_set_bits()):
+        return None
+    no_high_danger = any(_resource_kind(r) == MISC and r.short_name == HIGH_DANGER for r in negated)
     for entry in alt._damage_resources:
         name = mapping[entry.first].long_name
         damage[name] = damage.get(name, 0) + entry.second
@@ -154,6 +187,10 @@ def _convert_alternative(alt, db_damage) -> dict | None:
         out["dna"] = True
     if tricks:
         out["tricks"] = dict(sorted(tricks.items()))
+    if high_danger:
+        out["high_danger"] = True
+    if no_high_danger:
+        out["no_high_danger"] = True
     return out
 
 
@@ -182,6 +219,8 @@ def _all_items_reachable(graph, start_state, game, trick_level: int = 0):
     gains += [(item, 1) for item in game.resource_database.item if item.long_name.startswith("Metroid DNA")]
     if trick_level:
         gains += [(trick, trick_level) for trick in game.resource_database.trick]
+        gains += [(r, 1)
+                  for r in game.resource_database.misc if r.short_name == HIGH_DANGER]
     res.add_resource_gain(gains)
     pickups: set[int] = set()
     all_reached: set[int] = set()
@@ -314,6 +353,11 @@ def export(randovania_dir: str) -> dict:
             trick_only.append({"index": n.pickup_index.index, "region": region_id[find(queue[0])],
                                "reachable_with_tricks": n.pickup_index.index in max_pickups})
 
+    # Boss pickups are event+pickup nodes wrapping the pickup node.
+    major_pickups = sorted(n.pickup_index.index for n in nodes if n.pickup_index is not None
+                           and getattr(n.database_node, "pickup_node", n.database_node)
+                           .location_category.name == "MAJOR")
+
     victory = [e["location"] for r in regions for e in r["events"] if e["item"] == "Event: Ship"]
     assert victory, "victory event not found"
 
@@ -352,7 +396,7 @@ def export(randovania_dir: str) -> dict:
         "_debug_node_regions": debug_node_regions,
         "source": {
             "randovania": getattr(randovania, "VERSION", None) or _version(),
-            "preset": "starter_preset, with trick requirements kept per level",
+            "preset": "starter_preset, with trick and HighDanger requirements kept, Strict damage",
         },
         "tricks": tricks,
         "start_region": region_id[find(start_state.node.node_index)],
@@ -361,6 +405,7 @@ def export(randovania_dir: str) -> dict:
         "regions": regions,
         "edges": [[a, b, rule] for (a, b), rule in sorted(edges.items())],
         "trick_only_pickups": sorted(trick_only, key=lambda t: t["index"]),
+        "major_pickups": major_pickups,
         "hint_nodes": hint_nodes,
     }
 
