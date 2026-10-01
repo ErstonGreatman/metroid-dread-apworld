@@ -16,6 +16,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Type
 
 import yaml
 from kivy.clock import Clock
+from kivy.properties import NumericProperty
 from kivy.core.clipboard import Clipboard
 from kivy.metrics import dp
 from kivy.uix.widget import Widget
@@ -74,18 +75,7 @@ SECTIONS = {
 CATEGORIES = [category for categories in SECTIONS.values() for category in categories]
 # Headings within a category, before the option they name, like Randovania's Energy page.
 SUBHEADINGS = {"immediate_energy_parts": "Energy Part", "energy_per_tank": "Energy Tank",
-               "constant_heat_damage": "Environmental Damage",
-               "minimum_random_starting_pickups": "Random Starting Pickups",
-               "progressive_beam": "Progressive Items", "pickup_charge_beam": "Upgrades"}
-# Groups of like options that share one note under their heading instead of a description each.
-SUBHEADING_NOTES = {
-    "Progressive Items": "Each replaces its upgrades with copies that give them in order, as in Randovania. "
-                         "Each copy goes where the Upgrades setting of the item it replaces says.",
-    "Upgrades": "Shuffled: anywhere in the multiworld. Starting: Samus starts with it. Vanilla: where the "
-                "original game has it, in your world. Excluded: left out of the game; pickups only it reaches "
-                "only ever hold filler.",
-}
-COMPACT_PREFIXES = ("pickup_", "progressive_")
+               "constant_heat_damage": "Environmental Damage"}
 
 
 def category_options(category: str) -> List[str]:
@@ -117,11 +107,64 @@ def _description(option: Type[Option]) -> str:
 
 def _changed_property(widget: Widget) -> str:
     """The property that holds an option input's value."""
-    if isinstance(widget, MDSwitch):
+    if isinstance(widget, (MDSwitch, MDCheckbox)):
         return "active"
-    if isinstance(widget, MDSlider):
+    if isinstance(widget, (MDSlider, ChoiceDropdown)):
         return "value"
     return "text"
+
+
+# Randovania's wording for some choices; others read like their names ("hide_model" -> "Hide model").
+CHOICE_LABELS: Dict[str, Dict[str, str]] = {
+    "pickup_model_style": {
+        "all_visible": "Use correct model, scan and name",
+        "hide_model": "Use correct scan and name, hide the model",
+        "hide_model_and_scan": "Use correct name, hide the model and scan",
+        "hide_all": "Hide the model, scan and name",
+    },
+    "pickup_model_data_source": {
+        "nothing": "Energy Transfer Module/Nothing's data",
+        "random_pickup": "A random item data",
+    },
+}
+
+
+class ChoiceDropdown(MDButton):
+    """
+    A Choice option as a drop-down list, like Randovania's. Its value is the chosen level's index,
+    the same as the trick sliders', so the form reads and sets both alike.
+    """
+    value = NumericProperty(0)
+
+    def __init__(self, option: Type[Choice], labels: Optional[Dict[str, str]] = None, width: float = dp(200)) -> None:
+        self.text_widget = MDButtonText(text=" ")
+        super().__init__(self.text_widget, style="outlined", theme_width="Custom", size=(width, dp(70)), radius=5,
+                         size_hint_x=None, size_hint_y=None, pos_hint={"center_y": 0.5})
+        self.width = width
+        self.height = dp(30)
+        self.option = option
+        self.levels = sorted(option.name_lookup)
+        self.labels = labels or {}
+        self.menu: Optional[MDDropdownMenu] = None
+        self.bind(value=lambda *_: self._show(), on_release=lambda *_: self._open())
+        self._show()
+
+    def label_for(self, level: int) -> str:
+        key = self.option.name_lookup[level]
+        return self.labels.get(key) or key.replace("_", " ").capitalize()
+
+    def _show(self) -> None:
+        self.text_widget.text = self.label_for(self.levels[int(self.value)])
+
+    def _open(self) -> None:
+        items = [{"text": self.label_for(level), "on_release": lambda index=index: self._choose(index)}
+                 for index, level in enumerate(self.levels)]
+        self.menu = MDDropdownMenu(caller=self, items=items, position="bottom")
+        self.menu.open()
+
+    def _choose(self, index: int) -> None:
+        self.menu.dismiss()
+        self.value = index
 
 
 class _AreaHeader(ButtonBehavior, MDBoxLayout):
@@ -205,6 +248,9 @@ class OptionsTab(MDBoxLayout):
                 self._add_pickups(form, set(saved_values.get("exclude_locations", [])))
             elif category == PRESET_DESCRIPTION:
                 self._add_preset_info(form)
+            elif category == "Pickup Pool":
+                from pickup_pool_page import PickupPoolPage
+                self.pickup_pool = PickupPoolPage(self, form, saved_values)
             else:
                 names = [name for name in category_options(category) if name in self.options]
                 if not names:
@@ -220,13 +266,9 @@ class OptionsTab(MDBoxLayout):
                     if name in SUBHEADINGS:
                         form.add_widget(_label(f"[b]{SUBHEADINGS[name]}[/b]", markup=True,
                                                padding=(0, dp(8) if len(form.children) > 1 else 0, 0, dp(4))))
-                        if SUBHEADINGS[name] in SUBHEADING_NOTES:
-                            form.add_widget(_label(SUBHEADING_NOTES[SUBHEADINGS[name]], theme_text_color="Secondary",
-                                                   padding=(0, 0, 0, dp(6))))
                     form.add_widget(self._option_row(name, option, saved_values.get(name, option.default)))
-                    if not name.startswith(COMPACT_PREFIXES):
-                        form.add_widget(_label(_description(option), theme_text_color="Secondary",
-                                               padding=(dp(172), 0, 0, dp(8))))
+                    form.add_widget(_label(_description(option), theme_text_color="Secondary",
+                                           padding=(dp(172), 0, 0, dp(8))))
             self.categories[category] = scrolling(form)
 
         body = MDBoxLayout(orientation="horizontal", spacing=dp(16))
@@ -286,9 +328,14 @@ class OptionsTab(MDBoxLayout):
         self.current_category = category
         Utils.persistent_store(_STORAGE, "category", category)
 
-    def _option_row(self, name: str, option: Type[Option], value: Any) -> MDBoxLayout:
+    def _option_row(self, name: str, option: Type[Option], value: Any, label: Optional[str] = None,
+                    label_width: float = dp(160), right: bool = False) -> MDBoxLayout:
+        """
+        A row for one option: its name and its input. label replaces the name; right puts the input
+        at the right-hand end, as in Randovania's Pickup Pool.
+        """
         row = MDBoxLayout(orientation="horizontal", spacing=dp(12), size_hint_y=None, height=dp(36))
-        name_label = _label(getattr(option, "display_name", name), size_hint_x=None, width=dp(160),
+        name_label = _label(label or getattr(option, "display_name", name), size_hint_x=None, width=label_width,
                             pos_hint={"center_y": 0.5})
         # A long name wraps; the row grows to fit it.
         name_label.bind(height=lambda _, height: setattr(row, "height", max(dp(36), height)))
@@ -298,9 +345,16 @@ class OptionsTab(MDBoxLayout):
             widget.active = bool(value)   # not in the constructor: its handler needs the built switch
             row.add_widget(widget)
             row.add_widget(Widget())
+        elif issubclass(option, Choice) and not option.__module__.endswith("TrickOptions"):
+            widget = ChoiceDropdown(option, CHOICE_LABELS.get(name), width=dp(300) if name in CHOICE_LABELS else dp(200))
+            widget.value = widget.levels.index(option.from_any(value).value)
+            if right:
+                row.add_widget(Widget())
+            row.add_widget(widget)
+            if not right:
+                row.add_widget(Widget())
         elif issubclass(option, Choice):
-            # A slider stepping through the choices, like Randovania's trick levels (a trick has
-            # just the levels it uses).
+            # A slider stepping through the trick's levels, like Randovania's (just the ones it uses).
             levels = sorted(option.name_lookup)
             widget = MDSlider(MDSliderHandle(), min=0, max=len(levels) - 1, step=1, pos_hint={"center_y": 0.5})
             widget.levels = levels
