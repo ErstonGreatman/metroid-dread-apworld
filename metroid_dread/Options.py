@@ -372,6 +372,31 @@ class ShuffledEnergyParts(Range):
     default = 16
 
 
+class _DisableLights(Toggle):
+    """Base for the Lights options."""
+
+
+# Region -> its game scenario, for the Lights options (Randovania's Lights page), in its order.
+LIGHT_REGIONS = {"Artaria": "s010_cave", "Burenia": "s040_aqua", "Cataris": "s020_magma", "Dairon": "s030_baselab",
+                 "Elun": "s060_quarantine", "Ferenia": "s070_basesanc", "Ghavoran": "s050_forest",
+                 "Hanubia": "s080_shipyard", "Itorash": "s090_skybase"}
+
+
+def _lights_option(region: str) -> type:
+    class_name = f"DisableLights{region}"
+    cls = type(class_name, (_DisableLights,), {
+        "__doc__": f"Removes every light source in {region}, as Randovania's Lights page does. Cosmetic: "
+                   f"the logic doesn't change.",
+        "display_name": region, "__module__": __name__, "__qualname__": class_name})
+    globals()[class_name] = cls
+    return cls
+
+
+# Option name (disable_lights_artaria, ...) -> region.
+LIGHTS_OPTIONS = {f"disable_lights_{region.lower()}": region for region in LIGHT_REGIONS}
+LightsOptions = make_dataclass("LightsOptions", [(name, _lights_option(region)) for name, region in LIGHTS_OPTIONS.items()])
+
+
 class _Progressive(Toggle):
     """Base for the progressive item options."""
 
@@ -421,7 +446,7 @@ PickupOptions = make_dataclass("PickupOptions", [(name, _pickup_option(item)) fo
 
 
 @dataclass
-class MetroidDreadOptions(PerGameCommonOptions, TrickOptions, PickupOptions):   # one option per trick / upgrade
+class MetroidDreadOptions(PerGameCommonOptions, TrickOptions, PickupOptions, LightsOptions):   # one option per trick / upgrade
     start_inventory_from_pool: StartInventoryPool
     death_link: DeathLink
     starting_missiles: StartingMissiles
@@ -483,4 +508,5 @@ dread_option_groups = [
     OptionGroup("Energy", [ImmediateEnergyParts, EnergyPerTank, ConstantHeatDamage, HeatDamagePerSecond,
                            ConstantColdDamage, ColdDamagePerSecond, ConstantLavaDamage, LavaDamagePerSecond]),
     OptionGroup("Other", [DeathLink]),
+    OptionGroup("Lights", [field.type for field in fields(LightsOptions)]),
 ]

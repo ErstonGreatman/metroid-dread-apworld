@@ -69,7 +69,7 @@ LOCATION_POOL = "Location Pool"   # the pickup list: Archipelago's exclude_locat
 # when it has something in it, and a heading when any of its categories shows.
 SECTIONS = {
     "Randomizer Logic": ["Trick Level", "Generation", "Hints", LOCATION_POOL, "Goal", "Pickup Pool"],
-    "Game Modifications": ["Energy", "Other"],
+    "Game Modifications": ["Transporters", "Starting Area", "Door Locks", "Energy", "Other", "Lights"],
     "Preset Info": [PRESET_DESCRIPTION],
 }
 CATEGORIES = [category for categories in SECTIONS.values() for category in categories]
@@ -251,6 +251,8 @@ class OptionsTab(MDBoxLayout):
             elif category == "Pickup Pool":
                 from pickup_pool_page import PickupPoolPage
                 self.pickup_pool = PickupPoolPage(self, form, saved_values)
+            elif category == "Lights":
+                self._add_lights(form, saved_values)
             else:
                 names = [name for name in category_options(category) if name in self.options]
                 if not names:
@@ -302,6 +304,25 @@ class OptionsTab(MDBoxLayout):
                            else next(iter(self.categories)))
         self._show_preset_info()
         self._update_modified()
+
+    def _add_lights(self, form: MDBoxLayout, saved_values: Dict[str, Any]) -> None:
+        """Randovania's Lights page: a switch per region, and Enable All / Disable All."""
+        names = [name for name in category_options("Lights") if name in self.options]
+        form.add_widget(_label("If a region is enabled, every light source within it will be removed. Cosmetic: "
+                               "the logic doesn't change.", theme_text_color="Secondary", padding=(0, 0, 0, dp(6))))
+        buttons = MDBoxLayout(orientation="horizontal", spacing=dp(12), size_hint_y=None, height=dp(36))
+
+        def set_all(active: bool) -> None:
+            for name in names:
+                self.inputs[name].active = active
+
+        buttons.add_widget(_button("Enable All", lambda: set_all(True)))
+        buttons.add_widget(_button("Disable All", lambda: set_all(False)))
+        buttons.add_widget(Widget())
+        form.add_widget(buttons)
+        for name in names:
+            option = self.options[name]
+            form.add_widget(self._option_row(name, option, saved_values.get(name, option.default)))
 
     def _category_button(self, category: str) -> MDButton:
         label = MDButtonText(text=category, theme_text_color="Custom")

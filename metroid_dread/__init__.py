@@ -22,7 +22,7 @@ from .Container import PATCH_FILE_ENDING, MetroidDreadContainer
 from .Hints import dna_hints, navigation_hints
 from .Locations import LOCATION_TABLE, DREAD_LOCATION_BASE, preferred_dna_locations
 from .Logic import completion_rule, create_regions, load_logic
-from .Options import PICKUP_OPTIONS, PROGRESSIVE_OPTIONS, MetroidDreadOptions, dread_option_groups
+from .Options import LIGHTS_OPTIONS, PICKUP_OPTIONS, PROGRESSIVE_OPTIONS, MetroidDreadOptions, dread_option_groups
 from .Presets import dread_options_presets
 from .TrickOptions import TRICK_OPTIONS
 
@@ -311,6 +311,8 @@ class MetroidDreadWorld(World):
                 "power_bomb_ammo", "power_bomb_tank_ammo", "missile_tank_ammo", "missile_plus_tank_ammo",
                 "flash_shift_upgrades_included", "flash_shift_upgrade_amount")},
             "expansion_counts": self.expansion_counts(),
+            # Lights: the regions whose lights are removed (cosmetic).
+            "disabled_lights": [region for option, region in LIGHTS_OPTIONS.items() if getattr(self.options, option)],
             "energy_per_tank": self.options.energy_per_tank.value,
             # The patcher and the tracker need the Energy options too, by their option names.
             **{option: getattr(self.options, option).value for option in (

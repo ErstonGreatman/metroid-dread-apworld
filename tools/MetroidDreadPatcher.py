@@ -216,6 +216,10 @@ _MAP_ICONS: dict[str, str] = {
     "Progressive Missile": "PROGRESSIVE_MISSILE", "Progressive Suit": "PROGRESSIVE_SUIT",
     "Progressive Bomb": "PROGRESSIVE_BOMB", "Progressive Spin": "PROGRESSIVE_SPIN",
 }
+# Each region's game scenario, for the Lights options (must match metroid_dread/Options.py's LIGHT_REGIONS).
+_LIGHT_SCENARIOS = {"Artaria": "s010_cave", "Burenia": "s040_aqua", "Cataris": "s020_magma", "Dairon": "s030_baselab",
+                    "Elun": "s060_quarantine", "Ferenia": "s070_basesanc", "Ghavoran": "s050_forest",
+                    "Hanubia": "s080_shipyard", "Itorash": "s090_skybase"}
 # Pickup Model Style (the world's option values).
 _ALL_VISIBLE, _HIDE_MODEL, _HIDE_SCAN, _HIDE_ALL = range(4)
 
@@ -373,7 +377,10 @@ def _build_patch_data(patch: dict, pickup_data: dict[int, dict]) -> dict[str, An
         "door_patches":            [],
         "tile_group_patches":      [],
         "new_spawn_points":        [],
-        "mass_delete_actors":      {"to_remove": []},
+        # Lights: each chosen region's light layer removed, as Randovania's patcher does.
+        "mass_delete_actors":      {"to_remove": [
+            {"scenario": _LIGHT_SCENARIOS[region], "actor_layer": "rLightsLayer", "method": "all"}
+            for region in slot_data.get("disabled_lights", []) if region in _LIGHT_SCENARIOS]},
         "objective": {
             "required_artifacts": slot_data["required_dna_count"],
             "hints": patch.get("dna_hints", []),   # where each required Metroid DNA is
