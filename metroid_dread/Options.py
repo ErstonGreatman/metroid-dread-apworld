@@ -1,3 +1,5 @@
+import json
+import pkgutil
 from dataclasses import dataclass, fields, make_dataclass
 from Options import (
     Choice,
@@ -5,6 +7,7 @@ from Options import (
     Toggle,
     DefaultOnToggle,
     OptionGroup,
+    OptionSet,
     PerGameCommonOptions,
     Range,
     StartInventoryPool,
@@ -208,7 +211,8 @@ class ShuffleScrewAttack(DefaultOnToggle):
 
 class MinimumRandomStartingPickups(Range):
     """
-    Samus starts with at least this many random upgrades, from those set to Shuffled, as in Randovania.
+    Upgrades (from those set to Shuffled) Samus always starts with, at random, as in Randovania. More are
+    added only if necessary to make the game possible (see the maximum).
     """
     display_name = "Minimum Random Starting Pickups"
     range_start = 0
@@ -218,7 +222,8 @@ class MinimumRandomStartingPickups(Range):
 
 class MaximumRandomStartingPickups(Range):
     """
-    Samus starts with at most this many random upgrades (at least the minimum).
+    How many random upgrades Samus can be given at the start before generation fails, as in Randovania:
+    upgrades beyond the minimum are added only if the starting area needs them.
     """
     display_name = "Maximum Random Starting Pickups"
     range_start = 0
@@ -372,6 +377,23 @@ class ShuffledEnergyParts(Range):
     default = 16
 
 
+# Where the game can start (Randovania's Starting Area page), from the exported logic, in its order.
+START_LOCATIONS = [start["name"] for start in
+                   json.loads(pkgutil.get_data(__package__, "data/logic.json"))["start_locations"]]
+DEFAULT_START = "Artaria - Intro Room"
+
+
+class StartingLocations(OptionSet):
+    """
+    Where the game starts, chosen at random from this list, as in Randovania: Artaria - Intro Room (the
+    original start) and the Map, Navigation and Save Stations. Depending on the starting items, it may be
+    impossible to start at a chosen place; those are skipped, and if none works, generation fails.
+    """
+    display_name = "Starting Area"
+    valid_keys = START_LOCATIONS
+    default = frozenset({DEFAULT_START})
+
+
 class HanubiaShortcutNoGrapple(DefaultOnToggle):
     """
     Hanubia - Ferenia Shortcut, the room next to the elevator to Ferenia in Hanubia, has two Grapple Blocks
@@ -518,6 +540,7 @@ class MetroidDreadOptions(PerGameCommonOptions, TrickOptions, PickupOptions, Lig
     shuffle_screw_attack: ShuffleScrewAttack
     minimum_random_starting_pickups: MinimumRandomStartingPickups
     pickup_model_style: PickupModelStyle
+    starting_locations: StartingLocations
     hanubia_shortcut_no_grapple: HanubiaShortcutNoGrapple
     hanubia_easier_path_to_itorash: HanubiaEasierPathToItorash
     alternate_raven_beak_damage: AlternateRavenBeakDamage
@@ -559,6 +582,7 @@ dread_option_groups = [
                                 StartingEnergyParts, ShuffledEnergyParts]
                 + [cls for _, cls in PROGRESSIVE_OPTIONS.values()] + [field.type for field in fields(PickupOptions)
                                                                       if field.name.startswith("pickup_")]),
+    OptionGroup("Starting Area", [StartingLocations]),
     OptionGroup("Energy", [ImmediateEnergyParts, EnergyPerTank, ConstantHeatDamage, HeatDamagePerSecond,
                            ConstantColdDamage, ColdDamagePerSecond, ConstantLavaDamage, LavaDamagePerSecond]),
     OptionGroup("Other", [HanubiaShortcutNoGrapple, HanubiaEasierPathToItorash, AlternateRavenBeakDamage,

@@ -116,8 +116,10 @@ class PickupPoolPage:
 
         # ── Random Starting Pickups, Pickup style ────────────────────────────────
         form.add_widget(_label("[b]Random Starting Pickups[/b]", markup=True))
-        form.add_widget(_label("Samus starts with a random number of the shuffled upgrades, from the first "
-                               "value to the second, as in Randovania.", theme_text_color="Secondary"))
+        form.add_widget(_label("Randovania will add additional starting pickups if necessary to make the game "
+                               "possible.\nThe first value controls how many pickups are always added.\nThe second "
+                               "value controls how many pickups can be given before it fails to generate.",
+                               theme_text_color="Secondary"))
         form.add_widget(self._number_row("minimum_random_starting_pickups", "Start with at least this many pickups:"))
         form.add_widget(self._number_row("maximum_random_starting_pickups", "Start with at most this many pickups:"))
         form.add_widget(_label("[b]Pickup style[/b]", markup=True, padding=(0, dp(10), 0, 0)))

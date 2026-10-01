@@ -49,6 +49,7 @@ class DreadLogic:
         multiworld.game = {1: GAME}
         multiworld.player_name = {1: "Tracker"}
         multiworld.set_seed(0)
+        multiworld.dread_tracker = True   # rebuilding a generated world: the world uses its recorded start
         world_class = AutoWorld.AutoWorldRegister.world_types[GAME]
         args = Namespace()
         for name, option in world_class.options_dataclass.type_hints.items():

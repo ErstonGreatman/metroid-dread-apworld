@@ -400,6 +400,20 @@ def export(randovania_dir: str) -> dict:
                                "name": n.full_name(separator=" - ")})
     hint_nodes.sort(key=lambda h: h["hint_id"])
 
+    # Where the game can start (Randovania's Starting Area page): every node it allows, with the
+    # start-point actor its patcher uses ("Artaria - Intro Room" is the original start).
+    start_locations = []
+    for n in nodes:
+        db_node = n.database_node
+        if db_node is not None and getattr(db_node, "valid_starting_location", False):
+            start_locations.append({
+                "name": f"{n.region.name} - {n.area.name}",
+                "node": n.name,          # "Save Station" for the Starting Area page's Save Station quick fill
+                "region": region_id[find(n.node_index)],
+                "scenario": n.region.extra["scenario_id"],
+                "actor": db_node.extra["start_point_actor_name"],
+            })
+
     # Tricks and the levels the exported logic actually uses for each.
     used: dict[str, set[int]] = collections.defaultdict(set)
     rules = [e["rule"] for r in regions for e in r["events"]] + [p["rule"] for r in regions for p in r["pickups"]]
@@ -422,6 +436,7 @@ def export(randovania_dir: str) -> dict:
         },
         "tricks": tricks,
         "start_region": region_id[find(start_state.node.node_index)],
+        "start_locations": start_locations,
         "victory_item": "Event: Ship",
         "damage_reductions": damage,
         "regions": regions,

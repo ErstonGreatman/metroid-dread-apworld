@@ -219,7 +219,7 @@ def create_regions(world: "MetroidDreadWorld") -> None:
     regions = [Region(r["name"], player, multiworld) for r in logic["regions"]]
     multiworld.regions.append(menu)
     multiworld.regions.extend(regions)
-    menu.connect(regions[logic["start_region"]])
+    entrance = menu.connect(regions[logic["start_region"]])
 
     for data, region in zip(logic["regions"], regions):
         for event in data["events"]:
@@ -248,7 +248,95 @@ def create_regions(world: "MetroidDreadWorld") -> None:
         if rule is not IMPOSSIBLE:
             regions[source].connect(regions[target], rule=rule)
 
+    _choose_start(world, menu, entrance, regions, logic)
     _settle_unreachable(world, regions, logic)
+
+
+# Random Starting Pickups add upgrades "if necessary to make the game possible" (Randovania): when the starting
+# items reach no pickup at all from the start, Archipelago's fill fails, so upgrades are added until they reach
+# STARTING_PICKUPS_TARGET (fewer, and starts deep in the game still failed to fill). Starts reaching some pickups
+# fill as they are.
+STARTING_PICKUPS_TARGET = 6
+
+
+def _choose_start(world: "MetroidDreadWorld", menu: Region, entrance: Any, regions: list[Region],
+                  logic: dict[str, Any]) -> None:
+    """
+    Pick where the game starts, at random from the Starting Area option, as Randovania does. As
+    Randovania's Random Starting Pickups do, upgrades are added to the starting items when the start
+    reaches too few pickups, up to the option's maximum. Starts that can't work are skipped: those
+    from which Raven Beak can't be reached at all (without tricks, Elun's and Cataris' East Save
+    Stations), and those needing more starting upgrades than the maximum allows.
+    """
+    allowed = world.options.starting_locations.value
+    candidates = [start for start in logic["start_locations"] if start["name"] in allowed]
+    if not candidates:
+        raise OptionError(f"Metroid Dread: {world.player_name} has no Starting Area chosen.")
+    if getattr(world.multiworld, "dread_tracker", False):
+        # The client's tracker rebuilding a generated world: the slot data names the start chosen then
+        # (and the starting items it added are already in the tracker's items).
+        start = candidates[0]
+        entrance.connected_region.entrances.remove(entrance)
+        entrance.connect(regions[start["region"]])
+        world.starting_location = start
+        return
+    world.random.shuffle(candidates)
+    events = [loc for region in regions for loc in region.locations if loc.address is None]
+    pickups = [loc for region in regions for loc in region.locations if loc.address is not None]
+    plan = world._pickup_plan()
+    extra_allowed = (world.options.maximum_random_starting_pickups.value
+                     - min(world.options.minimum_random_starting_pickups.value,
+                           world.options.maximum_random_starting_pickups.value))
+
+    def reachable(extra: list[str], everything: bool = False) -> tuple[int, bool, int]:
+        """(pickups reached, Raven Beak reached, regions reached) with the starting items and extra (or every item)."""
+        state = CollectionState(world.multiworld)
+        if everything:
+            for name, count in world.obtainable_items().items():
+                state.prog_items[player][name] = count
+        for name in extra:
+            state.prog_items[player][name] += 1
+        state.sweep_for_advancements(locations=events)
+        return (sum(loc.can_reach(state) for loc in pickups), state.has(logic["victory_item"], player),
+                sum(region.can_reach(state) for region in regions))
+
+    player = world.player
+    reasons = []
+    for start in candidates:
+        entrance.connected_region.entrances.remove(entrance)
+        entrance.connect(regions[start["region"]])
+        if not reachable([], everything=True)[1]:
+            excluded = world.excluded_upgrades
+            reasons.append(f"{start['name']} can't reach Raven Beak"
+                           + (f" without the Excluded upgrades ({', '.join(excluded)})" if excluded else ""))
+            continue
+        # Add upgrades from the pool while the start reaches too few pickups: each time the one that
+        # opens the most pickups, then rooms (ties at random), as long as the maximum allows.
+        extra: list[str] = []
+        count = reachable(extra)[0]
+        target = STARTING_PICKUPS_TARGET if count == 0 else 1
+        while count < target and len(extra) < extra_allowed:
+            options = sorted(set(plan["pool"]) - set(extra))
+            world.random.shuffle(options)
+            best = max(options, key=lambda item: (lambda r: (r[0], r[2]))(reachable(extra + [item])), default=None)
+            if best is None:
+                break
+            extra.append(best)
+            count = reachable(extra)[0]
+        if count < target:
+            reasons.append(f"{start['name']} needs more starting upgrades than Maximum Random Starting Pickups allows")
+            continue
+        for item in extra:
+            plan["pool"].remove(item)
+            plan["starting"].append(item)
+            world.multiworld.push_precollected(world.create_item(item))
+        world.starting_location = start
+        return
+    advice = ("Include the Excluded upgrades the game needs, or choose other starting places"
+              if all("Raven Beak" in reason for reason in reasons) else
+              "Raise Maximum Random Starting Pickups, or choose other starting places")
+    raise OptionError(f"Metroid Dread: {world.player_name} has no Starting Area that works: "
+                      + "; ".join(reasons[:4]) + ("; ..." if len(reasons) > 4 else "") + f". {advice}.")
 
 
 def _settle_unreachable(world: "MetroidDreadWorld", regions: list[Region], logic: dict[str, Any]) -> None:

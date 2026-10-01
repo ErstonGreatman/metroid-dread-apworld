@@ -98,10 +98,9 @@ class MetroidDreadWorld(World):
             if location in self.options.exclude_locations.value:
                 raise OptionError(f"Metroid Dread: {self.player_name} set {plan['vanilla'][location]} to Vanilla, "
                                   f"but its location ({location}) to no progression.")
-        # Random starting pickups, as Randovania's: from the upgrades in the pool.
-        low = self.options.minimum_random_starting_pickups.value
-        high = max(low, self.options.maximum_random_starting_pickups.value)
-        count = min(self.random.randint(low, high), len(plan["pool"]))
+        # Random Starting Pickups, as Randovania's: the minimum is always added, from the upgrades in the
+        # pool; more, up to the maximum, only if the start needs them (create_regions, which picks the start).
+        count = min(self.options.minimum_random_starting_pickups.value, len(plan["pool"]))
         for item in self.random.sample(plan["pool"], count):
             plan["pool"].remove(item)
             plan["starting"].append(item)
@@ -306,6 +305,9 @@ class MetroidDreadWorld(World):
         return {
             "starting_missiles": self.options.starting_missiles.value,
             "pickup_model_style": self.options.pickup_model_style.value,
+            # Where the game starts: the patcher uses it, and the tracker rebuilds the logic from it.
+            "starting_locations": [self.starting_location["name"]],
+            "starting_location": {key: self.starting_location[key] for key in ("scenario", "actor")},
             # The Other page: the patcher builds the game they describe.
             **{option: bool(getattr(self.options, option)) for option in (
                 "hanubia_shortcut_no_grapple", "hanubia_easier_path_to_itorash", "alternate_raven_beak_damage",

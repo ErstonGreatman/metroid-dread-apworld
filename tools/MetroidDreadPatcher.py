@@ -315,10 +315,10 @@ def _build_patch_data(patch: dict, pickup_data: dict[int, dict]) -> dict[str, An
     return {
         "configuration_identifier": patch["layout_uuid"],
         "layout_uuid":              patch["layout_uuid"],
-        # The vanilla start (Artaria - Intro Room - Start Point in Randovania's
-        # database). The actor must exist in the scenario, or the game crashes
-        # while loading into a new save.
-        "starting_location":        {"scenario": "s010_cave", "actor": "StartPoint0"},
+        # The start the world chose (Starting Area option), with the start-point actor Randovania's
+        # database gives it. The actor must exist in the scenario, or the game crashes while loading
+        # into a new save. Patch files from before the option start in the original place (StartPoint0).
+        "starting_location":        slot_data.get("starting_location", {"scenario": "s010_cave", "actor": "StartPoint0"}),
         "starting_items":           _build_starting_items(patch),
         "starting_text":            [[]],
         "pickups":                  pickups_list,

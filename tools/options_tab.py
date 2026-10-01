@@ -34,7 +34,7 @@ from kivymd.uix.textfield import MDTextField
 import Utils
 from CommonClient import logger
 from kvui import ConnectBarTextInput
-from Options import Choice, Option, Range, Toggle, Visibility
+from Options import Choice, Option, OptionSet, Range, Toggle, Visibility
 from ui_common import scrolling
 
 GAME = "Metroid Dread"
@@ -56,7 +56,7 @@ def dread_options() -> Dict[str, Type[Option]]:
     from worlds.metroid_dread import Options as dread, TrickOptions as tricks
     # type_hints resolves the annotations, which Archipelago's Options module leaves as strings.
     options = {name: option for name, option in dread.MetroidDreadOptions.type_hints.items()
-               if ((issubclass(option, (Range, Toggle, Choice))
+               if ((issubclass(option, (Range, Toggle, Choice, OptionSet))
                     and option.__module__ in (dread.__name__, tricks.__name__)) or name == "death_link")
                and option.visibility != Visibility.none}   # hidden: old options kept for old YAMLs
     if "death_link" in options:
@@ -173,6 +173,22 @@ class ChoiceDropdown(MDButton):
         self.value = index
 
 
+class StartingAreaInput:
+    """The Starting Area option's input: a checkbox per starting place (selected = what the YAML holds)."""
+
+    def __init__(self, on_change: Callable[[], None]) -> None:
+        self.boxes: Dict[str, MDCheckbox] = {}
+        self.on_change = on_change
+
+    @property
+    def selected(self) -> Set[str]:
+        return {name for name, box in self.boxes.items() if box.active}
+
+    def set_selected(self, names) -> None:
+        for name, box in self.boxes.items():
+            box.active = name in names
+
+
 class _AreaHeader(ButtonBehavior, MDBoxLayout):
     """A pickup-list area heading that opens or closes the area when clicked."""
 
@@ -259,6 +275,8 @@ class OptionsTab(MDBoxLayout):
                 self.pickup_pool = PickupPoolPage(self, form, saved_values)
             elif category == "Lights":
                 self._add_lights(form, saved_values)
+            elif category == "Starting Area":
+                self._add_starting_area(form, saved_values)
             else:
                 names = [name for name in category_options(category) if name in self.options]
                 if not names:
@@ -317,6 +335,68 @@ class OptionsTab(MDBoxLayout):
                            else next(iter(self.categories)))
         self._show_preset_info()
         self._update_modified()
+
+    def _add_starting_area(self, form: MDBoxLayout, saved_values: Dict[str, Any]) -> None:
+        """Randovania's Starting Area page: the starting places by region, with quick fills."""
+        from worlds.metroid_dread.Logic import load_logic
+        from worlds.metroid_dread.Options import DEFAULT_START
+        option = self.options["starting_locations"]
+        starts = load_logic()["start_locations"]
+        chosen = set(option.from_any(saved_values.get("starting_locations", option.default)).value)
+        form.add_widget(_label(
+            "The area where the game starts at can be customized, being selected randomly from a list.\n\n"
+            "For ease of use, you can select some pre-defined list of locations. They are:\n"
+            "Default: Just Artaria - Intro Room, the vanilla location.\n"
+            "Save Stations: All areas with Save Stations.\n\n"
+            "WARNING: depending on the starting items that are configured, it may be impossible to start at the "
+            "chosen place. Those are skipped (Random Starting Pickups can add upgrades to make one possible); "
+            "if none works, the generation will fail.", theme_text_color="Secondary", padding=(0, 0, 0, dp(6))))
+        widget = StartingAreaInput(self._changed)
+        self.inputs["starting_locations"] = widget
+        save_stations = {start["name"] for start in starts if start["node"].endswith("/Save Station")}
+        quick = MDBoxLayout(orientation="horizontal", spacing=dp(12), size_hint_y=None, height=dp(36))
+        quick.add_widget(_label("Quick Fill with:", size_hint_x=None, width=dp(130), pos_hint={"center_y": 0.5}))
+        quick.add_widget(_button("Default", lambda: widget.set_selected({DEFAULT_START})))
+        quick.add_widget(_button("Save Station", lambda: widget.set_selected(save_stations)))
+        quick.add_widget(Widget())
+        form.add_widget(quick)
+
+        regions: Dict[str, List[str]] = {}
+        for start in starts:
+            regions.setdefault(start["name"].split(" - ", 1)[0], []).append(start["name"])
+        for region, names in regions.items():
+            header_box = MDCheckbox(size_hint=(None, None), size=(dp(32), dp(32)), pos_hint={"center_y": 0.5})
+            header = MDBoxLayout(orientation="horizontal", spacing=dp(8), size_hint_y=None, height=dp(34),
+                                 padding=(0, dp(6), 0, 0))
+            header.add_widget(header_box)
+            header.add_widget(_label(f"[b]{region}[/b]", markup=True, pos_hint={"center_y": 0.5}))
+            form.add_widget(header)
+            syncing = [False]
+
+            def follow(*_, names=names, header_box=header_box, syncing=syncing):
+                # The region's box is ticked when all its places are, as Randovania's group box.
+                syncing[0] = True
+                header_box.active = all(widget.boxes[name].active for name in names)
+                syncing[0] = False
+                widget.on_change()
+
+            def toggle_region(_, active, names=names, syncing=syncing):
+                if not syncing[0]:
+                    for name in names:
+                        widget.boxes[name].active = active
+
+            for name in names:
+                box = MDCheckbox(size_hint=(None, None), size=(dp(32), dp(32)), pos_hint={"center_y": 0.5})
+                box.active = name in chosen
+                box.bind(active=follow)
+                widget.boxes[name] = box
+                row = MDBoxLayout(orientation="horizontal", spacing=dp(8), size_hint_y=None, height=dp(30),
+                                  padding=(dp(24), 0, 0, 0))
+                row.add_widget(box)
+                row.add_widget(_label(name.split(" - ", 1)[1], pos_hint={"center_y": 0.5}))
+                form.add_widget(row)
+            header_box.active = all(name in chosen for name in names)
+            header_box.bind(active=toggle_region)
 
     def _checkbox_row(self, name: str, option: Type[Option], value: Any) -> MDBoxLayout:
         """A Toggle option as Randovania shows them: a checkbox with the option's name beside it."""
@@ -588,6 +668,8 @@ class OptionsTab(MDBoxLayout):
                 widget.active = bool(value)
             elif issubclass(option, Choice):
                 widget.value = widget.levels.index(value)
+            elif issubclass(option, OptionSet):
+                widget.set_selected(value)
             else:
                 widget.text = str(value)
         self.no_progression_names = set(preset.get("exclude_locations", []))
@@ -830,6 +912,11 @@ class OptionsTab(MDBoxLayout):
                 level = widget.levels[int(widget.value)]
                 if level != option.default:   # only changed choices, by name: "intermediate", "lenient"
                     values[name] = option.name_lookup[level]
+                continue
+            if issubclass(option, OptionSet):
+                if not widget.selected:
+                    return f"Choose at least one {label}.", values
+                values[name] = sorted(widget.selected)
                 continue
             text = widget.text.strip()
             try:
