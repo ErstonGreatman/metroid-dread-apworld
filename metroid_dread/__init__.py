@@ -278,6 +278,7 @@ class MetroidDreadWorld(World):
     def fill_slot_data(self) -> Dict[str, Any]:
         return {
             "starting_missiles": self.options.starting_missiles.value,
+            "pickup_model_style": self.options.pickup_model_style.value,
             "energy_per_tank": self.options.energy_per_tank.value,
             # The patcher and the tracker need the Energy options too, by their option names.
             **{option: getattr(self.options, option).value for option in (
@@ -302,17 +303,28 @@ class MetroidDreadWorld(World):
         layout_uuid = str(uuid.UUID(int=self.multiworld.seed % (2 ** 128)))
 
         # Build the pickup list: what AP item sits at each game location.
+        locations = [self.multiworld.get_location(name, self.player) for name in LOCATION_TABLE]
+        # Pickup Model Data Source "Random": each pickup looks like another of this world's pickups
+        # (Randovania's way); "Nothing": an item sphere. Only used when the model style hides models.
+        lookalikes = [location.item for location in locations]
+        self.random.shuffle(lookalikes)
+        random_source = self.options.pickup_model_data_source == self.options.pickup_model_data_source.option_random_pickup
         pickups: List[Dict[str, Any]] = []
         for location_name, ap_id in LOCATION_TABLE.items():
             pickup_index = ap_id - DREAD_LOCATION_BASE
             location = self.multiworld.get_location(location_name, self.player)
             item = location.item
+            lookalike = lookalikes[pickup_index % len(lookalikes)]
             pickups.append({
                 "pickup_index": pickup_index,
                 "ap_item_name": item.name,
                 "ap_item_player": item.player,
                 "ap_item_player_name": self.multiworld.player_name[item.player],
+                "ap_item_game": self.multiworld.game[item.player],
                 "ap_location_name": location_name,
+                # The stand-in's item name when the style hides the model; None for an item sphere.
+                "visual_item": (lookalike.name if random_source and self.multiworld.game[lookalike.player] == self.game
+                                else None),
             })
         pickups.sort(key=lambda p: p["pickup_index"])
 

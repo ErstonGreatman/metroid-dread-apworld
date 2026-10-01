@@ -36,8 +36,10 @@ Any shuffled item can be placed in another player's world.
 
 ## What does another world's item look like in Metroid Dread?
 
-Pickups holding another player's item appear as a generic item sphere. Collecting one shows a caption such as
-"Found Joe's Hookshot.". Your own items keep Dread's usual pickup messages.
+Pickups holding another game's item appear as a generic item sphere; Metroid Dread items, yours or another Dread
+player's, show their own model. Collecting another player's item shows a caption such as "Found Joe's Hookshot.".
+Your own items keep Dread's usual pickup messages. The Pickup Model Style option can hide models, names and
+messages, as in Randovania.
 
 ## When the player receives an item, what happens?
 

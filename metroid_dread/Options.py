@@ -226,6 +226,32 @@ class MaximumRandomStartingPickups(Range):
     default = 0
 
 
+class PickupModelStyle(Choice):
+    """
+    How much the game shows of what a pickup holds, as in Randovania. All Visible: its real model, name
+    and message (other games' items are an item sphere). Hide Model: a stand-in model (see Pickup
+    Model Data Source). Hide Model and Scan: also the stand-in's name on the map. Hide All: also the
+    stand-in's message when you collect it.
+    """
+    display_name = "Pickup Model Style"
+    option_all_visible = 0
+    option_hide_model = 1
+    option_hide_model_and_scan = 2
+    option_hide_all = 3
+    default = 0
+
+
+class PickupModelDataSource(Choice):
+    """
+    The stand-in when Pickup Model Style hides a pickup, as in Randovania: Nothing (an item sphere),
+    or Random Pickup (the model of another pickup in your world).
+    """
+    display_name = "Pickup Model Data Source"
+    option_nothing = 0
+    option_random_pickup = 1
+    default = 0
+
+
 class _Progressive(Toggle):
     """Base for the progressive item options."""
 
@@ -298,6 +324,8 @@ class MetroidDreadOptions(PerGameCommonOptions, TrickOptions, PickupOptions):   
     shuffle_phantom_cloak: ShufflePhantomCloak
     shuffle_screw_attack: ShuffleScrewAttack
     minimum_random_starting_pickups: MinimumRandomStartingPickups
+    pickup_model_style: PickupModelStyle
+    pickup_model_data_source: PickupModelDataSource
     maximum_random_starting_pickups: MaximumRandomStartingPickups
 
 
@@ -308,7 +336,8 @@ dread_option_groups = [
     OptionGroup("Generation", [AllowHighlyDangerousLogic, DamageStrictness, MajorMinorSplit]),
     OptionGroup("Hints", [EnableRandomHints]),
     OptionGroup("Goal", [RequiredDNACount, PreferEMMI, PreferMajorBosses]),
-    OptionGroup("Pickup Pool", [StartingMissiles, MinimumRandomStartingPickups, MaximumRandomStartingPickups]
+    OptionGroup("Pickup Pool", [StartingMissiles, PickupModelStyle, PickupModelDataSource,
+                                MinimumRandomStartingPickups, MaximumRandomStartingPickups]
                 + [cls for _, cls in PROGRESSIVE_OPTIONS.values()] + [field.type for field in fields(PickupOptions)
                                                                       if field.name.startswith("pickup_")]),
     OptionGroup("Energy", [ImmediateEnergyParts, EnergyPerTank, ConstantHeatDamage, HeatDamagePerSecond,

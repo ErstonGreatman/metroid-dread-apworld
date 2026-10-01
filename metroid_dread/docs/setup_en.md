@@ -57,6 +57,7 @@ The options are:
 | Enable Random Hints | Navigation Stations tell where important items are (default on). Off: they only tell jokes. |
 | Upgrades (Pickup Pool) | Each of the 23 upgrades is **Shuffled** (the default), **Starting**, **Vanilla** (where the original game has it, in your world) or **Excluded** (left out; pickups only it reaches only hold filler), e.g. `pickup_pulse_radar: starting`. The old `shuffle_pulse_radar` / `shuffle_phantom_cloak` / `shuffle_screw_attack` still work. |
 | Progressive Items | Progressive Beam (Wide → Plasma → Wave), Charge Beam (Charge → Diffusion), Missile (Super → Ice), Suit (Varia → Gravity), Bomb (Bomb → Cross Bomb) and Spin (Spin Boost → Space Jump), as in Randovania. Off by default. |
+| Pickup Model Style | What a pickup shows of what it holds, as in Randovania: **All Visible** (the default: its real model, name and message; other games' items are an item sphere), **Hide Model**, **Hide Model and Scan** or **Hide All**. **Pickup Model Data Source** sets the stand-in: **Nothing** (an item sphere) or **Random Pickup**. |
 | Random Starting Pickups | Start with a random number (minimum to maximum, 0–10) of the shuffled upgrades. |
 | Death Link | Share deaths with the other Death Link players. |
 | Tricks | Each of Randovania's 26 tricks, Disabled (the default) up to the levels it has, on the client's **Trick Level** tab or e.g. `trick_wall_jump: intermediate` in a YAML. The logic may then require it up to that level. |

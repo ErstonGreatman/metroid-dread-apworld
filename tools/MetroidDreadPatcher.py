@@ -173,14 +173,61 @@ def _pickup_caption(pickup_entry: dict, player: int, energy_per_tank: float, imm
     return f"Found {pickup_entry['ap_item_player_name']}'s {item}."
 
 
+# Each Metroid Dread item's model(s), as Randovania's patch data has them: a progressive item has
+# one per stage. Metroid DNA has no model of its own, so it stays an item sphere.
+_MODELS: dict[str, list[str]] = {
+    "Charge Beam": ["powerup_chargebeam"], "Wide Beam": ["powerup_widebeam"], "Plasma Beam": ["powerup_plasmabeam"],
+    "Wave Beam": ["powerup_wavebeam"], "Diffusion Beam": ["powerup_diffusionbeam"],
+    "Grapple Beam": ["powerup_grapplebeam"], "Super Missile": ["powerup_supermissile"],
+    "Ice Missile": ["powerup_icemissile"], "Storm Missile": ["powerup_stormmissile"],
+    "Phantom Cloak": ["powerup_opticcamo"], "Flash Shift": ["powerup_ghostaura"], "Pulse Radar": ["powerup_sonar"],
+    "Varia Suit": ["powerup_variasuit"], "Gravity Suit": ["powerup_gravitysuit"], "Morph Ball": ["powerup_morphball"],
+    "Bomb": ["powerup_bomb"], "Cross Bomb": ["powerup_crossbomb"], "Power Bomb": ["powerup_powerbomb"],
+    "Spider Magnet": ["powerup_spidermagnet"], "Speed Booster": ["powerup_speedbooster"],
+    "Spin Boost": ["powerup_doublejump"], "Space Jump": ["powerup_spacejump"], "Screw Attack": ["powerup_screwattack"],
+    "Energy Tank": ["item_energytank"], "Energy Part": ["item_energyfragment"], "Missile Tank": ["item_missiletank"],
+    "Missile+ Tank": ["item_missiletankplus"], "Power Bomb Tank": ["item_powerbombtank"],
+    "Flash Shift Upgrade": ["item_flashshiftupgrade"],
+    "Progressive Beam": ["powerup_widebeam", "powerup_plasmabeam", "powerup_wavebeam"],
+    "Progressive Charge Beam": ["powerup_chargebeam", "powerup_diffusionbeam"],
+    "Progressive Missile": ["powerup_supermissile", "powerup_icemissile"],
+    "Progressive Suit": ["powerup_variasuit", "powerup_gravitysuit"],
+    "Progressive Bomb": ["powerup_bomb", "powerup_crossbomb"],
+    "Progressive Spin": ["powerup_doublejump", "powerup_spacejump"],
+}
+# Map icons (open-dread-rando's names): the model's, or the progressive item's own.
+_MAP_ICONS: dict[str, str] = {
+    **{item: models[0] for item, models in _MODELS.items()},
+    "Progressive Beam": "PROGRESSIVE_BEAM", "Progressive Charge Beam": "PROGRESSIVE_CHARGE",
+    "Progressive Missile": "PROGRESSIVE_MISSILE", "Progressive Suit": "PROGRESSIVE_SUIT",
+    "Progressive Bomb": "PROGRESSIVE_BOMB", "Progressive Spin": "PROGRESSIVE_SPIN",
+}
+# Pickup Model Style (the world's option values).
+_ALL_VISIBLE, _HIDE_MODEL, _HIDE_SCAN, _HIDE_ALL = range(4)
+
+
+def _shown_item(pickup_entry: dict) -> Optional[str]:
+    """The Metroid Dread item a pickup holds, if it is one (another game's item: None)."""
+    item = pickup_entry.get("ap_item_name")
+    return item if pickup_entry.get("ap_item_game", "Metroid Dread") == "Metroid Dread" else None
+
+
 def _build_pickup_entry(pickup_entry: dict, game_meta: dict, player: int,
-                        energy_per_tank: float, immediate_parts: bool) -> dict[str, Any]:
-    """Build one open-dread-rando pickup entry for a remote (AP) pickup."""
+                        energy_per_tank: float, immediate_parts: bool, style: Optional[int]) -> dict[str, Any]:
+    """
+    Build one open-dread-rando pickup entry for a remote (AP) pickup. style is the Pickup Model
+    Style, or None for patch files from before it (every pickup an item sphere).
+    """
     pickup_type = game_meta["pickup_type"]
+    real = _shown_item(pickup_entry)
+    visual = pickup_entry.get("visual_item")   # the stand-in when the model is hidden (None: item sphere)
+    caption = _pickup_caption(pickup_entry, player, energy_per_tank, immediate_parts)
+    if style == _HIDE_ALL:   # the stand-in's message, as Randovania
+        caption = _acquired_text(visual, energy_per_tank, immediate_parts) if visual else "Nothing acquired."
 
     entry: dict[str, Any] = {
         "pickup_type": pickup_type,
-        "caption": _pickup_caption(pickup_entry, player, energy_per_tank, immediate_parts),
+        "caption": caption,
         "resources": [[{"item_id": "ITEM_NONE", "quantity": 0}]],
         "conditional_resources": [],
         "convert": [],
@@ -195,13 +242,27 @@ def _build_pickup_entry(pickup_entry: dict, game_meta: dict, player: int,
             actor_ref["sublayer"] = game_meta["sublayer"]
 
         entry["pickup_actor"] = actor_ref
-        entry["model"] = ["itemsphere"]
-        entry["map_icon"] = {
-            "custom_icon": {
-                "label": "AP",
-                "base_icon": "unknown",
-            }
-        }
+        if style is None:
+            model_item = None
+        else:
+            model_item = real if style == _ALL_VISIBLE else visual
+        models = list(_MODELS.get(model_item, ["itemsphere"]))
+        if actor_ref["scenario"] == "s080_shipyard":
+            models = models[:1]   # progressive models crash in Hanubia (open-dread-rando#141), as in Randovania
+        entry["model"] = models
+        # The map icon follows the model, as in Randovania. Pickups without one (an item sphere: other
+        # games' items, Metroid DNA, a hidden "Nothing") get a label: the item's name, unless the style
+        # hides it too.
+        if style is not None and model_item in _MAP_ICONS:
+            entry["map_icon"] = {"icon_id": _MAP_ICONS[model_item]}
+        else:
+            if style is None or (style in (_ALL_VISIBLE, _HIDE_MODEL) and not real):
+                label = "AP"
+            elif style in (_ALL_VISIBLE, _HIDE_MODEL):
+                label = real.upper()
+            else:
+                label = model_item.upper() if model_item else "ITEM"
+            entry["map_icon"] = {"custom_icon": {"label": label, "base_icon": "unknown"}}
     else:
         entry["pickup_lua_callback"] = {
             "scenario": game_meta["scenario"],
@@ -228,7 +289,8 @@ def _build_patch_data(patch: dict, pickup_data: dict[int, dict]) -> dict[str, An
             print(f"  WARNING: no game metadata for pickup_index {idx}, skipping")
             continue
         pickups_list.append(_build_pickup_entry(pickup_entry, game_meta, patch["player"],
-                                                float(slot_data["energy_per_tank"]), immediate_parts))
+                                                float(slot_data["energy_per_tank"]), immediate_parts,
+                                                slot_data.get("pickup_model_style")))
 
     return {
         "configuration_identifier": patch["layout_uuid"],
