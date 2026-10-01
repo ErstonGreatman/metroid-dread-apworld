@@ -187,3 +187,27 @@ LOCATION_TABLE: Dict[str, int] = {
     "Hanubia - Orange EMMI Introduction - Pickup (Power Bomb)":          _loc(137),
 }
 # fmt: on
+
+# Where Metroid DNA goes when the Goal options prefer it (Randovania's "boss_hint_name" pickups:
+# 6 E.M.M.I. and 6 major bosses). DNA_SPOTS_PER_PREFERENCE of each.
+DNA_EMMI_LOCATIONS = [
+    "Artaria - Central Unit Access - Pickup (Spider Magnet)",        # E.M.M.I.-02SM
+    "Cataris - Central Unit Access - Pickup (Morph Ball)",           # E.M.M.I.-03MB
+    "Dairon - Central Unit Access - Pickup (Speed Booster)",         # E.M.M.I.-04SB
+    "Ghavoran - Central Unit Access - Pickup (Ice Missile)",         # E.M.M.I.-05IM
+    "Ferenia - Purple EMMI Arena - Pickup (Wave Beam)",              # E.M.M.I.-06WB
+    "Hanubia - Orange EMMI Introduction - Pickup (Power Bomb)",      # E.M.M.I.-07PB
+]
+DNA_BOSS_LOCATIONS = [
+    "Artaria - Corpius Arena - Pickup (Phantom Cloak)",
+    "Burenia - Drogyga Arena - Pickup (Drogyga)",
+    "Cataris - Above Z-57 Fight - Pickup (Z-57)",
+    "Cataris - Kraid Arena - Pickup (Kraid)",
+    "Ferenia - Escue Arena - Pickup (Storm Missile)",
+    "Ghavoran - Golzuna Arena - Pickup (Cross Bomb)",
+]
+
+
+def preferred_dna_locations(prefer_emmi: bool, prefer_major_bosses: bool) -> list[str]:
+    """The locations Metroid DNA is placed at with these Goal options (empty: anywhere)."""
+    return (DNA_EMMI_LOCATIONS if prefer_emmi else []) + (DNA_BOSS_LOCATIONS if prefer_major_bosses else [])

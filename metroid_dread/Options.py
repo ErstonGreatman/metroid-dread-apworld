@@ -115,11 +115,29 @@ class RequiredDNACount(Range):
     """
     Number of Metroid DNA items required to reach Raven Beak. Exactly this
     many DNA items are shuffled into the pool; 0 means no DNA is needed.
+    Where they go depends on Prefer E.M.M.I. and Prefer Major Bosses.
     """
     display_name = "Required Metroid DNA"
     range_start = 0
     range_end = 12
     default = 0
+
+
+class PreferEMMI(DefaultOnToggle):
+    """
+    Metroid DNA is placed at the six E.M.M.I. (their Central Units' upgrades), in your own world, like
+    Randovania. With Prefer Major Bosses too, at those twelve locations. If neither is on, Metroid DNA
+    is shuffled anywhere in the multiworld. At most 6 DNA per preference can be required.
+    """
+    display_name = "Prefer E.M.M.I."
+
+
+class PreferMajorBosses(DefaultOnToggle):
+    """
+    Metroid DNA is placed at the six major bosses (Corpius, Drogyga, Escue, Experiment Z-57, Golzuna and
+    Kraid), in your own world, like Randovania. See Prefer E.M.M.I.
+    """
+    display_name = "Prefer Major Bosses"
 
 
 class EnableRandomHints(DefaultOnToggle):
@@ -168,6 +186,8 @@ class MetroidDreadOptions(PerGameCommonOptions, TrickOptions):   # TrickOptions:
     constant_lava_damage: ConstantLavaDamage
     lava_damage_per_second: LavaDamagePerSecond
     required_dna_count: RequiredDNACount
+    prefer_emmi: PreferEMMI
+    prefer_major_bosses: PreferMajorBosses
     enable_random_hints: EnableRandomHints
     shuffle_pulse_radar: ShufflePulseRadar
     shuffle_phantom_cloak: ShufflePhantomCloak
@@ -179,7 +199,7 @@ class MetroidDreadOptions(PerGameCommonOptions, TrickOptions):   # TrickOptions:
 dread_option_groups = [
     OptionGroup("Trick Level", [field.type for field in fields(TrickOptions)], start_collapsed=True),
     OptionGroup("Hints", [EnableRandomHints]),
-    OptionGroup("Goal", [RequiredDNACount]),
+    OptionGroup("Goal", [RequiredDNACount, PreferEMMI, PreferMajorBosses]),
     OptionGroup("Pickup Pool", [StartingMissiles, ShufflePulseRadar, ShufflePhantomCloak, ShuffleScrewAttack]),
     OptionGroup("Energy", [ImmediateEnergyParts, EnergyPerTank, ConstantHeatDamage, HeatDamagePerSecond,
                            ConstantColdDamage, ColdDamagePerSecond, ConstantLavaDamage, LavaDamagePerSecond]),

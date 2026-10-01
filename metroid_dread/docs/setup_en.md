@@ -50,6 +50,7 @@ The options are:
 | Energy Per Tank | Energy gained per Energy Tank, 25–999 (default 100). Samus starts with this value minus 1. Only with Immediate Energy Part; otherwise 100. |
 | Constant Heat / Cold / Lava Damage | Heated rooms, cold rooms and lava deal a fixed damage per second, 0–1000 (default on, 20), instead of the game's damage that scales up over time. The logic scales the heat, cold and lava runs it expects (only with tricks such as Suitless) with it; off, it never expects one. |
 | Required Metroid DNA | Metroid DNA needed to reach Raven Beak, 0–12 (default 0). |
+| Prefer E.M.M.I. / Prefer Major Bosses | Metroid DNA is placed at the six E.M.M.I. and/or the six major bosses, in your own world, like Randovania (both on by default). At most 6 DNA per preference; both off shuffles DNA anywhere. |
 | Enable Random Hints | Navigation Stations tell where important items are (default on). Off: they only tell jokes. |
 | Shuffle Pulse Radar / Phantom Cloak / Screw Attack | Shuffle the item, or start with it (all shuffled by default). |
 | Death Link | Share deaths with the other Death Link players. |

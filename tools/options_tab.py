@@ -718,6 +718,16 @@ class OptionsTab(MDBoxLayout):
         excluded = sorted(self.no_progression_names)
         if excluded:
             values["exclude_locations"] = excluded
+        # As the world checks: with a DNA preference, each required DNA needs a preferred location.
+        if values.get("prefer_emmi") or values.get("prefer_major_bosses"):
+            from worlds.metroid_dread.Locations import preferred_dna_locations
+            spots = [name for name in preferred_dna_locations(values.get("prefer_emmi", False),
+                                                              values.get("prefer_major_bosses", False))
+                     if name not in self.no_progression_names]
+            if values.get("required_dna_count", 0) > len(spots):
+                return (f"Required Metroid DNA can be at most {len(spots)} with these Prefer options (the "
+                        "preferred locations, minus any set to no progression). Turn both off to shuffle "
+                        "DNA anywhere."), values
         return None, values
 
     def save_yaml(self) -> None:

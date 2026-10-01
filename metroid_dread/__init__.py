@@ -3,6 +3,7 @@ import pathlib
 import uuid
 from typing import Any, Dict, List
 from BaseClasses import ItemClassification, Tutorial
+from Options import OptionError
 
 from worlds.AutoWorld import WebWorld, World
 
@@ -15,7 +16,7 @@ from .Items import (
 )
 from .Container import PATCH_FILE_ENDING, MetroidDreadContainer
 from .Hints import dna_hints, navigation_hints
-from .Locations import LOCATION_TABLE, DREAD_LOCATION_BASE
+from .Locations import LOCATION_TABLE, DREAD_LOCATION_BASE, preferred_dna_locations
 from .Logic import completion_rule, create_regions
 from .Options import MetroidDreadOptions, dread_option_groups
 from .Presets import dread_options_presets
@@ -79,6 +80,15 @@ class MetroidDreadWorld(World):
         if not self.options.immediate_energy_parts:
             self.options.energy_per_tank.value = 100
 
+        # Like Randovania: with a DNA preference, every required DNA needs a preferred location.
+        spots = self._dna_locations()
+        required = self.options.required_dna_count.value
+        if spots is not None and required > len(spots):
+            raise OptionError(
+                f"Metroid Dread: {self.player_name} requires {required} Metroid DNA, but the Prefer E.M.M.I. / "
+                f"Prefer Major Bosses options leave only {len(spots)} locations for them. Require fewer, turn on "
+                "the other preference, or turn both off to shuffle DNA anywhere.")
+
         always_starting = set(STARTING_ITEMS)
 
         # Options can downgrade Pulse Radar / Phantom Cloak / Screw Attack to
@@ -97,8 +107,25 @@ class MetroidDreadWorld(World):
         data = ITEM_TABLE[name]
         return DreadItem(name, data.classification, data.code, self.player)
 
+    def _dna_locations(self) -> "List[str] | None":
+        """Where DNA is placed with the Goal options, or None to shuffle it anywhere."""
+        if not (self.options.prefer_emmi or self.options.prefer_major_bosses):
+            return None
+        # Locations set to Shuffled (no progression) can't hold DNA.
+        excluded = self.options.exclude_locations.value
+        return [name for name in preferred_dna_locations(bool(self.options.prefer_emmi),
+                                                         bool(self.options.prefer_major_bosses))
+                if name not in excluded]
+
     def create_items(self) -> None:
         pool = self._build_item_pool()
+        spots = self._dna_locations()
+        if spots is not None:
+            # Like Randovania: each DNA at a random preferred location, before the fill.
+            dna = [item for item in pool if item.name.startswith("Metroid DNA")]
+            for item, name in zip(dna, self.random.sample(spots, len(dna))):
+                self.get_location(name).place_locked_item(item)
+                pool.remove(item)
         self.multiworld.itempool += pool
 
     def create_regions(self) -> None:
@@ -242,6 +269,7 @@ class MetroidDreadWorld(World):
             pool.append(self.create_item(f"Metroid DNA {i}"))
 
         # ── Fill remaining slots with Missile Tanks ──────────────────────────────
+        # DNA placed at preferred locations (create_items) still fills a location.
         remaining = total_locations - len(pool)
         if remaining < 0:
             raise RuntimeError(
