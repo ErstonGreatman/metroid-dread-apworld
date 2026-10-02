@@ -35,6 +35,13 @@ What gets exported
     only open while it is off are flagged "no_high_danger".
   * Which pickups are at major locations ("major_pickups"), for the world's
     Major/Minor Split.
+  * Per-seed connections are listed on their own instead of in the edges:
+    transporters ("transporters"), and the doors whose lock Randovania's Door
+    Locks page can change ("doors", with every lock in "door_weaknesses"),
+    for the world to build from each seed's locks as Randovania's graph does.
+  * Routes needing an event not to have happened yet are flagged "not_yet",
+    and those events listed ("dangerous_events"): on a changed layout the
+    world only counts such a route where it's reachable before them.
   * Pickups Randovania can't reach without tricks are flagged "trick_only",
     with the nearest room reachable without tricks: when the player's tricks
     don't reach them, the world moves them there and only ever puts filler
@@ -80,7 +87,14 @@ EVENTS_AT_START = {"s080_shipyard:default:grapplepulloff1x2_000", "s080_shipyard
 MAX_TRICK_LEVEL = 5             # Randovania's Ludicrous
 
 
-def _load(randovania_dir: str, damage_strictness: float = 1.0):
+def _load(randovania_dir: str, damage_strictness: float = 1.0, config_changes: dict | None = None,
+          door_locks: dict[str, str] | None = None, transporters: dict[str, str] | None = None,
+          start: dict | None = None):
+    """
+    Randovania's starter preset graph. validate_logic.py passes other preset values (config_changes), door
+    locks (door side name, as the export names it -> lock), transporter wiring (transporter -> the one it
+    leads to, by room name) and a start (a start_locations entry) to compare the world against.
+    """
     sys.path.insert(0, randovania_dir)
     import randovania
     from randovania.game.game_enum import RandovaniaGame
@@ -96,10 +110,27 @@ def _load(randovania_dir: str, damage_strictness: float = 1.0):
     # Strict (1.0) = the database's own damage amounts, which the export uses: the world applies each
     # player's strictness. (validate_logic.py builds the graph at the other strictnesses too.)
     config = dataclasses.replace(config, trick_level=TrickLevelConfiguration(False, {}, game_enum),
-                                 damage_strictness=LayoutDamageStrictness(damage_strictness))
+                                 damage_strictness=LayoutDamageStrictness(damage_strictness),
+                                 **(config_changes or {}))
     game = game_description_for_layout(config).get_mutable()
     patches = game_enum.generator.base_patches_factory.create_base_patches(
         config, random.Random(0), game, False, 0, rng_required=False)
+    from randovania.game_description.db.dock_node import DockNode
+    if door_locks:
+        sides = {f"{n.identifier.region} - {n.identifier.area} - {n.name}": n
+                 for n in game.region_list.all_nodes if isinstance(n, DockNode)}
+        patches = patches.assign_dock_weakness((sides[name], game.dock_type_database.get_by_weakness("door", lock))
+                                               for name, lock in door_locks.items())
+    if transporters:
+        teleporter_types = game.dock_type_database.all_teleporter_dock_types
+        rooms = {f"{n.identifier.region} - {n.identifier.area}": n for n in game.region_list.all_nodes
+                 if isinstance(n, DockNode) and n.dock_type in teleporter_types}
+        patches = patches.assign_dock_connections((rooms[name], rooms[destination])
+                                                  for name, destination in transporters.items())
+    if start:
+        from randovania.game_description.db.node_identifier import NodeIdentifier
+        region, area = start["name"].split(" - ", 1)
+        patches = patches.assign_starting_location(NodeIdentifier.create(region, area, start["node"].rsplit("/", 1)[-1]))
     # Randovania normally fixes each trick at its configured level, and the graph
     # builder then folds every trick requirement into "always" or "never". Leaving
     # the tricks unset keeps them as requirements ("trick X at level N"), so the
@@ -190,6 +221,9 @@ def _convert_alternative(alt, db_damage) -> dict | None:
             for i in alt._set_bitmask.get_set_bits()):
         return None
     no_high_danger = any(_resource_kind(r) == MISC and r.short_name == HIGH_DANGER for r in negated)
+    # Routes that need an event not to have happened yet: kept (see the module docstring), with the events,
+    # for the world's check on a changed layout (see "dangerous_events").
+    not_yet = sorted(r.long_name for r in negated if _resource_kind(r) == "EVENT")
     for entry in alt._damage_resources:
         name = mapping[entry.first].long_name
         damage[name] = damage.get(name, 0) + entry.second
@@ -209,6 +243,8 @@ def _convert_alternative(alt, db_damage) -> dict | None:
         out["high_danger"] = True
     if no_high_danger:
         out["no_high_danger"] = True
+    if not_yet:
+        out["not_yet"] = not_yet
     if settings:
         out["settings"] = dict(sorted(settings.items()))
     return out
@@ -301,8 +337,26 @@ def export(randovania_dir: str) -> dict:
                       for n in transporter_nodes + teleportal_nodes}
     transporter_connections = {(n.node_index, default_target[n.node_index].node_index) for n in transporter_nodes}
 
+    # Door locks (Randovania's Door Locks page) are set per seed by the world too: the doors whose lock can
+    # change (either side's original lock is one the distributor can change from), both sides, are kept out of
+    # the merge, the edges and the events (their lock events), and listed on their own.
+    door_type = game.dock_type_database.find_type("door")
+    distributor = door_type.get_weakness_distributor()
+
+    def door_partner(n):
+        return node_by_db[game.region_list.node_by_identifier(n.database_node.default_connection)]
+
+    door_nodes = [n for n in nodes if is_dock(n, lambda t: t == door_type)]
+    changeable = {n.node_index for n in door_nodes
+                  if n.database_node.default_dock_weakness in distributor.change_from
+                  and not n.database_node.exclude_from_dock_rando}
+    door_sides = sorted(changeable | {door_partner(nodes[i]).node_index for i in changeable})
+    assert all(is_dock(door_partner(nodes[i]), lambda t: t == door_type) for i in door_sides)
+    door_connections = {(i, door_partner(nodes[i]).node_index) for i in door_sides}
+    per_seed = transporter_connections | door_connections
+
     trivial = {(n.node_index, c.target) for n in nodes for c in n.connections if c.requirement.is_trivial()
-               and (n.node_index, c.target) not in transporter_connections}
+               and (n.node_index, c.target) not in per_seed}
     for a, b in trivial:
         if (b, a) in trivial and not nodes[a].require_collected_to_leave and not nodes[b].require_collected_to_leave:
             parent[find(a)] = find(b)
@@ -330,10 +384,11 @@ def export(randovania_dir: str) -> dict:
     # Archipelago requires every location to be reachable.
     reachable_pickups, reachable_nodes, _ = _all_items_reachable(graph, start_state, game)
     max_pickups, max_nodes, max_items = _all_items_reachable(graph, start_state, game, MAX_TRICK_LEVEL)
+    door_side_set = set(door_sides)
     for n in nodes:
         rid = region_id[find(n.node_index)]
         collect_rule = _convert_requirement(n.requirement_to_collect, None)
-        collectable = (n.node_index in max_nodes and collect_rule != []
+        collectable = (n.node_index in max_nodes and n.node_index not in door_side_set and collect_rule != []
                        and n.requirement_to_collect.satisfied(max_items, 99999))
         for resource, _ in (n.resource_gain(rdb) if collectable else ()):
             regions[rid]["events"].append({
@@ -352,8 +407,8 @@ def export(randovania_dir: str) -> dict:
         if n.require_collected_to_leave:
             leave = sorted(_event_name(r) for r, _ in n.resource_gain(rdb))
         for c in n.connections:
-            if (n.node_index, c.target) in transporter_connections:
-                continue                                  # wired per seed: "transporters" below
+            if (n.node_index, c.target) in per_seed:
+                continue                                  # set per seed: "transporters" and "doors" below
             dst = region_id[find(c.target)]
             if src == dst:
                 continue
@@ -448,6 +503,49 @@ def export(randovania_dir: str) -> dict:
             "transporter_name", area_name(default_target[n.node_index])),
     } for n in teleportal_nodes]
 
+    # Door locks: every door lock (in Randovania's order, which its By Type mode uses for priority), and each
+    # changeable door side: its region, the side it leads to, its original lock and that lock's overrides
+    # (Randovania's world graph builds a door's connection from these; see the world's door_connections), the
+    # event its lock gives once opened, and its actor for the patcher's door_patches.
+    def convert_db(requirement):
+        return _convert_requirement(graph.converter.convert_db(requirement), None)
+
+    door_weaknesses = []
+    for weakness in game.dock_type_database.weaknesses[door_type].values():
+        entry = {"name": weakness.name, "label": weakness.long_name, "type": weakness.extra.get("type"),
+                 "open": convert_db(weakness.requirement), "unsafe": weakness.unsafe_target_in_distributor_wtw}
+        if weakness.lock is not None:
+            entry["lock"] = {"type": weakness.lock.lock_type.value, "rule": convert_db(weakness.lock.requirement)}
+        door_weaknesses.append(entry)
+    doors = []
+    for i in door_sides:
+        n, db = nodes[i], nodes[i].database_node
+        lock_resource = graph.resource_info_for_node(n)
+        side = {
+            "name": n.full_name(separator=" - "),
+            "region": region_id[find(i)],
+            "partner": door_partner(n).full_name(separator=" - "),
+            "default": db.default_dock_weakness.name,
+            "exclude": db.exclude_from_dock_rando,
+            "incompatible": sorted(w.name for w in db.incompatible_dock_weaknesses),
+            "lock_event": _event_name(lock_resource),
+            "lock_resource": lock_resource.long_name,
+            "actor": ({"scenario": n.region.extra["scenario_id"], "actor": db.extra["actor_name"],
+                       **({"sublayer": db.extra["actor_sublayer"]} if "actor_sublayer" in db.extra else {})}
+                      if "actor_name" in db.extra else None),
+        }
+        if db.override_default_open_requirement is not None:
+            side["open_override"] = convert_db(db.override_default_open_requirement)
+        if db.override_default_lock_requirement is not None:
+            side["lock_override"] = convert_db(db.override_default_lock_requirement)
+        doors.append(side)
+    door_distributor = {
+        "unlocked": distributor.unlocked.name, "locked": distributor.locked.name,
+        "change_from": sorted(w.name for w in distributor.change_from),
+        "change_to": sorted(w.name for w in distributor.change_to),
+        "to_shuffle_proportion": distributor.to_shuffle_proportion,
+    }
+
     # Where the game can start (Randovania's Starting Area page): every node it allows, with the
     # start-point actor its patcher uses ("Artaria - Intro Room" is the original start).
     start_locations = []
@@ -466,6 +564,8 @@ def export(randovania_dir: str) -> dict:
     used: dict[str, set[int]] = collections.defaultdict(set)
     rules = [e["rule"] for r in regions for e in r["events"]] + [p["rule"] for r in regions for p in r["pickups"]]
     rules += list(edges.values())
+    rules += [w["open"] for w in door_weaknesses] + [w["lock"]["rule"] for w in door_weaknesses if "lock" in w]
+    rules += [side[key] for side in doors for key in ("open_override", "lock_override") if key in side]
     for rule in rules:
         for alt in rule or ():
             for name, level in alt.get("tricks", {}).items():
@@ -487,6 +587,9 @@ def export(randovania_dir: str) -> dict:
         "start_locations": start_locations,
         "transporters": transporters,
         "teleportals": teleportals,
+        "door_weaknesses": door_weaknesses,
+        "door_distributor": door_distributor,
+        "doors": doors,
         "victory_item": "Event: Ship",
         "damage_reductions": damage,
         "regions": regions,
@@ -494,6 +597,11 @@ def export(randovania_dir: str) -> dict:
         "trick_only_pickups": sorted(trick_only, key=lambda t: t["index"]),
         "major_pickups": major_pickups,
         "hint_nodes": hint_nodes,
+        # The events some route needs not to have happened yet (Randovania's dangerous resources). On a changed
+        # layout (door locks, transporters, start) the world only counts such a route when its start is
+        # reachable without triggering any of them.
+        "dangerous_events": sorted(_event_name(r) for r in graph.dangerous_resources
+                                   if _resource_kind(r) == "EVENT"),
     }
 
 

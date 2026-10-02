@@ -425,6 +425,40 @@ class StartingLocations(OptionSet):
     default = frozenset({DEFAULT_START})
 
 
+# The door locks Randovania's Door Locks page can change from and to.
+DOOR_LOCKS_FROM = _LOGIC["door_distributor"]["change_from"]
+DOOR_LOCKS_TO = _LOGIC["door_distributor"]["change_to"]
+
+
+class DoorLockMode(Choice):
+    """
+    Changes the doors' locks, as on Randovania's Door Locks page. Unmodified: the original door locks.
+    Individually: each door is changed on its own, after the items are placed, to a lock you can open by the time
+    you can reach it (some are left unlocked, some closed for good when there's another way around). By Type: all
+    doors of one lock are turned into another lock (closed for good can make the game unbeatable).
+    """
+    display_name = "Door Locks"
+    option_unmodified = 0
+    option_individually = 1
+    option_by_type = 2
+    default = 0
+
+
+class DoorsToChange(OptionSet):
+    """The door locks Door Locks changes; doors with others keep theirs. By Type never changes Power Beam Door."""
+    display_name = "Doors to change"
+    valid_keys = DOOR_LOCKS_FROM
+    default = frozenset(DOOR_LOCKS_FROM)
+
+
+class ChangeDoorsTo(OptionSet):
+    """The locks Door Locks can change doors to. Individually always includes Power Beam Door (unlocked)."""
+    display_name = "Change doors to"
+    valid_keys = DOOR_LOCKS_TO
+    default = frozenset({"Charge Beam Door", "Grapple Beam Door", "Missile Door", "Plasma Beam Door",
+                         "Power Beam Door", "Super Missile Door", "Wave Beam Door", "Wide Beam Door"})
+
+
 class HanubiaShortcutNoGrapple(DefaultOnToggle):
     """
     Hanubia - Ferenia Shortcut, the room next to the elevator to Ferenia in Hanubia, has two Grapple Blocks
@@ -574,6 +608,9 @@ class MetroidDreadOptions(PerGameCommonOptions, TrickOptions, PickupOptions, Lig
     transporter_mode: TransporterMode
     transporters_to_randomize: TransportersToRandomize
     starting_locations: StartingLocations
+    door_lock_mode: DoorLockMode
+    doors_to_change: DoorsToChange
+    change_doors_to: ChangeDoorsTo
     hanubia_shortcut_no_grapple: HanubiaShortcutNoGrapple
     hanubia_easier_path_to_itorash: HanubiaEasierPathToItorash
     alternate_raven_beak_damage: AlternateRavenBeakDamage
@@ -617,6 +654,7 @@ dread_option_groups = [
                                                                       if field.name.startswith("pickup_")]),
     OptionGroup("Transporters", [TransporterMode, TransportersToRandomize]),
     OptionGroup("Starting Area", [StartingLocations]),
+    OptionGroup("Door Locks", [DoorLockMode, DoorsToChange, ChangeDoorsTo]),
     OptionGroup("Energy", [ImmediateEnergyParts, EnergyPerTank, ConstantHeatDamage, HeatDamagePerSecond,
                            ConstantColdDamage, ColdDamagePerSecond, ConstantLavaDamage, LavaDamagePerSecond]),
     OptionGroup("Other", [HanubiaShortcutNoGrapple, HanubiaEasierPathToItorash, AlternateRavenBeakDamage,

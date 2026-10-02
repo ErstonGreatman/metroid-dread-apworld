@@ -374,8 +374,9 @@ def _build_patch_data(patch: dict, pickup_data: dict[int, dict]) -> dict[str, An
             "nerf_power_bombs":    bool(slot_data.get("nerf_power_bombs", True)),
             "warp_to_start":       True,   # warp home from any Save Station: the soft-lock escape hatch
         },
-        "show_shields_on_minimap": True,
-        "door_patches":            [],
+        # Door Locks: the doors whose lock changed; the minimap hides door shields when the option changes them.
+        "show_shields_on_minimap": not slot_data.get("door_lock_mode", 0),
+        "door_patches":            patch.get("door_patches", []),
         "tile_group_patches":      [],
         "new_spawn_points":        [],
         # Lights: each chosen region's light layer removed, as Randovania's patcher does.

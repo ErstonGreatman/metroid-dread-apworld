@@ -23,6 +23,7 @@ import collections
 import random
 import sys
 from argparse import Namespace
+from typing import Any
 
 from _common import ROOT, resolve_ap_path, use_archipelago
 from export_logic import HIGH_DANGER, ITEMS, _load
@@ -34,6 +35,7 @@ OTHER_EVENTS = {
     "hanubia_easier_path_to_itorash": ["s080_shipyard:default:grapplepulloff1x2_001"],
     "x_starts_released": ["ElunReleaseX"],
 }
+RANDOM_LOCKS = {"random door locks": True}
 STARTER_OTHER = {"hanubia_shortcut_no_grapple": True, "hanubia_easier_path_to_itorash": True,
                  "x_starts_released": False, "nerf_power_bombs": True}
 
@@ -41,9 +43,14 @@ STARTER_OTHER = {"hanubia_shortcut_no_grapple": True, "hanubia_easier_path_to_it
 class RandovaniaSide:
     """Flood fill over Randovania's world graph, using its own requirement checks."""
 
-    def __init__(self, randovania_dir: str, logical_missile_tanks: int, damage_strictness: float) -> None:
-        # Randovania applies the damage strictness while building its graph.
-        _, game, self.start_state, self.graph = _load(randovania_dir, damage_strictness)
+    def __init__(self, randovania_dir: str, logical_missile_tanks: int, damage_strictness: float,
+                 itorash: bool = True, door_locks: dict[str, str] | None = None,
+                 transporters: dict[str, str] | None = None, start: dict | None = None) -> None:
+        # Randovania applies the damage strictness, the Itorash doors, other door locks, the transporters and
+        # the start while building its graph.
+        _, game, self.start_state, self.graph = _load(randovania_dir, damage_strictness,
+                                                      {"hanubia_easier_path_to_itorash": itorash}, door_locks,
+                                                      transporters, start)
         self.rdb = self.graph.resource_database
         self.tricks = {trick.short_name: trick for trick in game.resource_database.trick}
         self.high_danger = next(r for r in game.resource_database.misc if r.short_name == HIGH_DANGER)
@@ -111,7 +118,7 @@ class RandovaniaSide:
 class ArchipelagoSide:
     """The world's regions and rules, evaluated with a CollectionState."""
 
-    def __init__(self, overrides: dict[str, int]) -> None:
+    def __init__(self, overrides: dict[str, Any]) -> None:
         from BaseClasses import CollectionState, ItemClassification, LocationProgressType, MultiWorld
         from worlds import AutoWorld
         from worlds.metroid_dread.Items import LOGICAL_MISSILE_TANKS
@@ -178,7 +185,9 @@ def main() -> None:
     from worlds.metroid_dread.TrickOptions import TRICK_OPTIONS
 
     from worlds.metroid_dread.Options import DamageStrictness
-    rdv_by_strictness: dict[int, RandovaniaSide] = {}   # one graph per strictness, built when first needed
+    transporter_defaults = {t["name"]: t["default"] for t in load_logic()["transporters"]}
+    # One graph per strictness, Itorash option, door locks, transporters and start, built when first needed.
+    rdv_graphs: dict[tuple, RandovaniaSide] = {}
     by_index = {ap_id - DREAD_LOCATION_BASE: name for name, ap_id in LOCATION_TABLE.items()}
     majors = [n for n, d in ITEM_TABLE.items()
               if d.max_capacity == 1 and not n.startswith("Metroid DNA") and n != "Flash Shift Upgrade"]
@@ -193,19 +202,39 @@ def main() -> None:
     medium, strict, lenient = (DamageStrictness.option_medium, DamageStrictness.option_strict,
                                DamageStrictness.option_lenient)
     flipped = {option: not value for option, value in STARTER_OTHER.items()}
-    configs = [("no tricks", {}, medium, False, STARTER_OTHER), ("no tricks, strict", {}, strict, False, STARTER_OTHER),
-               ("no tricks, lenient", {}, lenient, False, STARTER_OTHER),
-               ("no tricks, highly dangerous", {}, medium, True, STARTER_OTHER),
-               ("no tricks, Other options flipped", {}, medium, False, flipped),
-               ("every trick at its highest", every_trick, medium, False, STARTER_OTHER),
-               ("every trick, Other options flipped", every_trick, medium, False, flipped),
-               ("every trick, highly dangerous, strict", every_trick, strict, True, STARTER_OTHER)]
+    # The last value: Door Locks options, or RANDOM_LOCKS (every door side a random lock of its own).
+    from worlds.metroid_dread.Options import DOOR_LOCKS_TO
+    by_type = {"door_lock_mode": "by_type"}
+    by_type_all = {"door_lock_mode": "by_type", "change_doors_to": DOOR_LOCKS_TO}
+    transporters = {"transporter_mode": "two_way_between_regions"}
+    one_way = {"transporter_mode": "one_way_with_cycles"}
+    other_start = {"starting_locations": ["Artaria - Save Station South", "Cataris - Navigation Station Southeast",
+                                          "Dairon - Save Station East", "Burenia - Navigation Station North"]}
+    configs = [("no tricks", {}, medium, False, STARTER_OTHER, {}),
+               ("no tricks, strict", {}, strict, False, STARTER_OTHER, {}),
+               ("no tricks, lenient", {}, lenient, False, STARTER_OTHER, {}),
+               ("no tricks, highly dangerous", {}, medium, True, STARTER_OTHER, {}),
+               ("no tricks, Other options flipped", {}, medium, False, flipped, {}),
+               ("every trick at its highest", every_trick, medium, False, STARTER_OTHER, {}),
+               ("every trick, Other options flipped", every_trick, medium, False, flipped, {}),
+               ("every trick, highly dangerous, strict", every_trick, strict, True, STARTER_OTHER, {}),
+               ("no tricks, doors by type", {}, medium, False, STARTER_OTHER, by_type),
+               ("no tricks, doors by type to any lock", {}, medium, False, flipped, by_type_all),
+               ("every trick, doors by type to any lock", every_trick, medium, False, STARTER_OTHER, by_type_all),
+               ("no tricks, random door locks", {}, medium, False, STARTER_OTHER, RANDOM_LOCKS),
+               ("every trick, random door locks", every_trick, medium, False, flipped, RANDOM_LOCKS),
+               ("no tricks, transporters", {}, medium, False, STARTER_OTHER, transporters),
+               ("every trick, one-way transporters", every_trick, medium, False, STARTER_OTHER, one_way),
+               ("no tricks, other start", {}, medium, False, STARTER_OTHER, other_start),
+               ("no tricks, doors by type, transporters, other start", {}, medium, False, STARTER_OTHER,
+                {**by_type, **transporters, **other_start})]
     for i in range(args.trick_sets):
         enabled = rng.uniform(0.2, 0.9)
         configs.append((f"random #{i + 1}", {t: rng.choice(ls) for t, ls in trick_levels.items()
                                               if rng.random() < enabled},
                         rng.choice((strict, medium, lenient)), rng.random() < 0.5,
-                        {option: rng.random() < 0.5 for option in STARTER_OTHER}))
+                        {option: rng.random() < 0.5 for option in STARTER_OTHER},
+                        rng.choice(({}, by_type, by_type_all, transporters, {**one_way, **by_type}))))
 
     too_loose: collections.Counter = collections.Counter()
     # With highly dangerous logic, Randovania can trigger events early that close routes the AP logic
@@ -213,14 +242,26 @@ def main() -> None:
     dangerous_loose: collections.Counter = collections.Counter()
     stricter: collections.Counter = collections.Counter()
     dangerous_stricter: collections.Counter = collections.Counter()   # routes the export drops as unsafe
-    for label, tricks, strictness, high_danger, other in configs:
+    for label, tricks, strictness, high_danger, other, doors in configs:
         ap = ArchipelagoSide({**{TRICK_OPTIONS[t]: level for t, level in tricks.items()}, **other,
-                              "damage_strictness": strictness, "allow_highly_dangerous_logic": high_danger})
+                              "damage_strictness": strictness, "allow_highly_dangerous_logic": high_danger,
+                              **(doors if doors is not RANDOM_LOCKS else {})})
         options = ap.world.options
-        if strictness not in rdv_by_strictness:
-            rdv_by_strictness[strictness] = RandovaniaSide(args.randovania, LOGICAL_MISSILE_TANKS,
-                                                           DamageStrictness.multipliers[strictness])
-        rdv = rdv_by_strictness[strictness]
+        if doors is RANDOM_LOCKS:
+            locks = sorted({w["name"] for w in load_logic()["door_weaknesses"]})
+            ap.world.doors.lock({name: rng.choice(locks) for name in ap.world.doors.sides})
+        # The same door locks on both sides: the world's, applied to Randovania's graph.
+        door_locks = ap.world.doors.changed()
+        transporters = {name: destination for name, destination in ap.world.transporter_connections.items()
+                        if destination != transporter_defaults[name]}
+        start = ap.world.starting_location
+        key = (strictness, other["hanubia_easier_path_to_itorash"], tuple(sorted(door_locks.items())),
+               tuple(sorted(transporters.items())), start["name"])
+        if key not in rdv_graphs:
+            rdv_graphs[key] = RandovaniaSide(args.randovania, LOGICAL_MISSILE_TANKS,
+                                             DamageStrictness.multipliers[strictness], key[1], door_locks,
+                                             transporters, start)
+        rdv = rdv_graphs[key]
 
         def rdv_reachable(items: collections.Counter) -> set[int]:
             return rdv.reachable(items, options.starting_missiles.value, options.energy_per_tank.value, tricks,
@@ -228,7 +269,9 @@ def main() -> None:
 
         print(f"{label}: {len(tricks)} tricks, {options.damage_strictness.current_key} damage, "
               f"highly dangerous {'on' if high_danger else 'off'}, Other "
-              f"{''.join('1' if other[o] else '0' for o in STARTER_OTHER)} | start items AP {len(ap.reachable(collections.Counter(BASIC)))}, "
+              f"{''.join('1' if other[o] else '0' for o in STARTER_OTHER)}, {len(door_locks)} door sides changed, "
+              f"{len(transporters)} transporters changed, start {start['name']}"
+              f" | start items AP {len(ap.reachable(collections.Counter(BASIC)))}, "
               f"Randovania {len(rdv_reachable(collections.Counter(BASIC)))} | all items AP {len(ap.reachable(full))}, "
               f"Randovania {len(rdv_reachable(full))} | {len(ap.moved)} pickups moved as filler-only", flush=True)
         for _ in range(args.samples):

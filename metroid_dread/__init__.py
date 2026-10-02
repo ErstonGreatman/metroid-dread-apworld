@@ -21,7 +21,7 @@ from .Items import (
 from .Container import PATCH_FILE_ENDING, MetroidDreadContainer
 from .Hints import dna_hints, navigation_hints
 from .Locations import LOCATION_TABLE, DREAD_LOCATION_BASE, preferred_dna_locations
-from .Logic import completion_rule, create_regions, load_logic
+from .Logic import completion_rule, create_regions, layout_changed, load_logic
 from .Options import LIGHTS_OPTIONS, PICKUP_OPTIONS, PROGRESSIVE_OPTIONS, MetroidDreadOptions, dread_option_groups
 from .Presets import dread_options_presets
 from .TrickOptions import TRICK_OPTIONS
@@ -212,6 +212,13 @@ class MetroidDreadWorld(World):
                                                               "actor": "wagontrain_quarantine_000"}})
         return elevators
 
+    def _door_patches(self) -> List[Dict[str, Any]]:
+        """The doors whose lock changed, for the patcher (open-dread-rando's door_patches, as Randovania's)."""
+        sides = {side["name"]: side for side in load_logic()["doors"]}
+        weaknesses = {weakness["name"]: weakness for weakness in load_logic()["door_weaknesses"]}
+        return [{"actor": sides[name]["actor"], "door_type": weaknesses[lock]["type"]}
+                for name, lock in sorted(self.doors.changed().items())]
+
     def _dna_locations(self) -> "List[str] | None":
         """Where DNA is placed with the Goal options, or None to shuffle it anywhere."""
         if not (self.options.prefer_emmi or self.options.prefer_major_bosses):
@@ -250,6 +257,10 @@ class MetroidDreadWorld(World):
     def pre_fill(self) -> None:
         if self.options.major_minor_split:
             self._place_majors()
+
+    def post_fill(self) -> None:
+        # Door Locks set to Individually: lock the doors now that the items are placed (as Randovania does).
+        self.doors.lock_after_fill()
 
     def _place_majors(self) -> None:
         """
@@ -331,6 +342,11 @@ class MetroidDreadWorld(World):
             "starting_locations": [self.starting_location["name"]],
             # Where each transporter leads (the tracker rewires the logic from it).
             "transporter_connections": self.transporter_connections,
+            # The doors whose lock changed (the tracker relocks the logic from it).
+            "door_locks": self.doors.changed(),
+            "door_lock_mode": self.options.door_lock_mode.value,
+            # Whether the logic left out the routes needing an event not to have happened yet (the tracker too).
+            "layout_changed": layout_changed(self),
             "starting_location": {key: self.starting_location[key] for key in ("scenario", "actor")},
             # The Other page: the patcher builds the game they describe.
             **{option: bool(getattr(self.options, option)) for option in (
@@ -407,6 +423,7 @@ class MetroidDreadWorld(World):
             "hints": navigation_hints(self),
             # open-dread-rando's "elevators": every transporter and teleportal, when transporters are shuffled.
             "elevators": self._elevator_patches(),
+            "door_patches": self._door_patches(),
             "dna_hints": dna_hints(self),
         }
 

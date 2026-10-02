@@ -34,7 +34,7 @@ See the guide on setting up a basic YAML at the Archipelago setup guide:
 ### Where do I get a config file?
 
 On the Metroid Dread Client's **Options** tab, enter your player name, choose your options and click **Save YAML**.
-The options are grouped into categories like Randovania's (Trick Level, Generation, Hints, Location Pool, Goal, Pickup Pool, Energy, Other).
+The options are grouped into categories like Randovania's (Trick Level, Generation, Hints, Location Pool, Goal, Pickup Pool, Transporters, Starting Area, Door Locks, Energy, Other, Lights).
 Its **Preset** menu fills everything in at once: **Everything shuffled** (the defaults), **Prototype E.M.M.I.
 Skip** or **Randovania Starter** (Randovania's own starter settings). The Player Options page offers the same presets. **Manage preset** saves, describes, shares and imports
 your own presets.
@@ -62,11 +62,17 @@ The options are:
 | Random Starting Pickups | As in Randovania: the first value is how many random shuffled upgrades Samus always starts with; more, up to the second, are added only if the starting area needs them. |
 | Transporters | Where the elevators and shuttles lead, as on Randovania's Transporters page: Original connections (default), Two-way between regions, Two-way unchecked, One-way with cycles or One-way with replacement, for the pairs in Transporters to randomize (all by default). Teleportals stay. A wiring that leaves the game unbeatable is tried again. |
 | Starting Area | Where the game starts, chosen at random from a list, as on Randovania's Starting Area page (default: Artaria - Intro Room). Places that can't work are skipped; starting deep in the game usually needs a higher Maximum Random Starting Pickups. |
+| Door Locks | As on Randovania's Door Locks page: **Unmodified** (the default), **Individually** (each door gets, after the items are placed, a lock you can open by the time you can reach it; Randovania only allows this outside multiworlds) or **By Type** (every door with one lock gets another lock), for the locks in Doors to Change, picked from Change Doors To. By Type to Access Permanently Closed can make the game unbeatable; generation then tries again. |
 | Other | As on Randovania's Other page: remove the Grapple Blocks in Hanubia - Ferenia Shortcut (on), remove the Grapple and Wave locks in the path to Itorash (on), alternate Raven Beak damage resistance (off), start with the X already released (off), Power Bomb Limitations (on: Power Bombs don't open Charge Beam doors or destroy Enkies) and skip item acquisition popups (off). The logic follows each. |
 | Lights | Per region, remove every light source (`disable_lights_artaria: true`, ...), as on Randovania's Lights page. Cosmetic. |
 | Death Link | Share deaths with the other Death Link players. |
 | Tricks | Each of Randovania's 26 tricks, Disabled (the default) up to the levels it has, on the client's **Trick Level** tab or e.g. `trick_wall_jump: intermediate` in a YAML. The logic may then require it up to that level. |
 | Pickups | Each pickup is **Shuffled** or **Shuffled (no progression)**: the latter only ever holds filler, for example to keep a skip safe. In a YAML, list those pickups under `exclude_locations`. |
+
+When Door Locks, Transporters or Starting Area aren't the original ones, the logic is a little stricter than
+Randovania's. A few routes are only open until something happens, such as a grapple box being pulled, and a changed
+layout can make you trigger it before you get there. The logic only counts such a route when you can reach it
+before any of those things happen. A few more pickups may then only hold filler.
 
 ## Generating a game
 

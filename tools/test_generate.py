@@ -68,6 +68,7 @@ def run_generation_test(seed: int = 12345, options_override: dict | None = None)
         ("generate_basic",  lambda: AutoWorld.call_all(mw, "generate_basic")),
         ("pre_fill",        lambda: AutoWorld.call_all(mw, "pre_fill")),
         ("fill",            lambda: distribute_items_restrictive(mw)),
+        ("post_fill",       lambda: AutoWorld.call_all(mw, "post_fill")),
     ]
     for label, fn in steps:
         print(f"[{label}] ...", end=" ", flush=True)
@@ -85,6 +86,10 @@ def run_generation_test(seed: int = 12345, options_override: dict | None = None)
     unreachable = [loc.name for loc in mw.get_locations() if not loc.can_reach(final_state)]
     if unreachable:
         raise AssertionError(f"{len(unreachable)} locations unreachable with all items: {unreachable[:5]}")
+
+    # ...and with the items where they were placed, collected in order (Archipelago's own check).
+    if not mw.fulfills_accessibility():
+        raise AssertionError("Not every location is reachable with the items as placed")
 
     loc_count = sum(len(r.locations) for r in mw.regions)
     print(f"\nAll {loc_count} locations filled.")

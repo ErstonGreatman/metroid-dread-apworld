@@ -26,7 +26,7 @@ from Options import OptionError
 
 from .Items import DreadItem
 from .Locations import DREAD_LOCATION_BASE, LOCATION_TABLE, DreadLocation
-from .Options import ENVIRONMENT_DAMAGE_OPTIONS, LOGIC_DAMAGE_PER_SECOND, DamageStrictness
+from .Options import ENVIRONMENT_DAMAGE_OPTIONS, LOGIC_DAMAGE_PER_SECOND, DEFAULT_START, DamageStrictness, DoorLockMode
 from .TrickOptions import TRICK_OPTIONS
 
 if TYPE_CHECKING:
@@ -40,6 +40,8 @@ class Impossible:
 
 
 IMPOSSIBLE = Impossible()
+# The map before events (see _RuleBuilder.strict_events) has its own events, named with this.
+BEFORE_EVENTS = " (before events)"
 
 # Events an Other-page option gives at the start (Randovania's bootstrap does the same): option -> events.
 OPTION_EVENTS = {
@@ -65,6 +67,16 @@ def load_logic() -> dict[str, Any]:
         assert raw is not None, "metroid_dread/data/logic.json is missing"
         _logic = json.loads(raw)
     return _logic
+
+
+def layout_changed(world: "MetroidDreadWorld") -> bool:
+    """Whether the door locks, transporters or start aren't the original ones."""
+    tracker = getattr(world.multiworld, "dread_tracker", None)
+    if isinstance(tracker, dict) and "layout_changed" in tracker:
+        return bool(tracker["layout_changed"])      # the tracker: as when the seed was generated
+    options = world.options
+    return (options.door_lock_mode.value != DoorLockMode.option_unmodified or options.transporter_mode.value != 0
+            or set(options.starting_locations.value) != {DEFAULT_START})
 
 
 def max_energy(energy_per_tank: int, tanks: int, parts: int, immediate_parts: bool) -> int:
@@ -94,6 +106,13 @@ class _RuleBuilder:
         self.immediate_parts = bool(world.options.immediate_energy_parts.value)
         self.damage_strictness = DamageStrictness.multipliers[world.options.damage_strictness.value]
         self.high_danger = bool(world.options.allow_highly_dangerous_logic.value)
+        # Routes needing an event not to have happened yet count as always open (Archipelago's logic can't say
+        # "not yet"), which was checked against Randovania for the original layout only. Changed door locks,
+        # transporters or start can make you trigger the event first (coming into the room another way), so
+        # then such a route only counts once its start is reachable before any such event: in a copy of the
+        # map where those events never happen (create_regions sets self.before_events).
+        self.strict_events = layout_changed(world)
+        self.before_events: list[Region] = []
         # How the exported heat/cold/lava amounts scale with the player's damage per second;
         # None where the damage isn't constant, so no amount of energy is enough unprotected.
         self.damage_scale: dict[str, Optional[float]] = {
@@ -105,6 +124,8 @@ class _RuleBuilder:
         # Events the player's Other-page options give at the start, and those options' values.
         self.free_events = {event for option, events in OPTION_EVENTS.items()
                             if getattr(world.options, option) for event in events}
+        # The events some route needs not to have happened yet (those the start gives are always there).
+        self.dangerous_events = set(load_logic()["dangerous_events"]) - self.free_events
         self.settings = {option: bool(getattr(world.options, option)) for option in SETTING_OPTIONS}
         self.dna_required = world.options.required_dna_count.value
         self.damage_reductions = damage_reductions
@@ -154,9 +175,14 @@ class _RuleBuilder:
             return state.count(progressive, self.player) >= tier
         return state.has(item, self.player)
 
-    def alternative(self, alt: dict[str, Any]) -> Rule:
+    def alternative(self, alt: dict[str, Any], before: Optional[Region] = None, before_events: bool = False) -> Rule:
+        """
+        before: a region of the map before events that must be reachable too. before_events: for that map,
+        whose events are its own.
+        """
         p = self.player
-        has = tuple(name for name in alt.get("has", ()) if name not in self.tiers and name not in AMOUNT_ITEMS
+        has = tuple(name + BEFORE_EVENTS if before_events and name.startswith("Event: ") else name
+                    for name in alt.get("has", ()) if name not in self.tiers and name not in AMOUNT_ITEMS
                     and name not in self.free_events)
         tiers = tuple(self.tiers[name] for name in alt.get("has", ()) if name in self.tiers)
         minimum = tuple({**{name: 1 for name in alt.get("has", ()) if name in AMOUNT_ITEMS},
@@ -177,6 +203,8 @@ class _RuleBuilder:
                 return False
             if damage and self.damage_taken(state, damage) >= self.energy(state):
                 return False
+            if before is not None and not before.can_reach(state):
+                return False
             return True
 
         return rule
@@ -194,16 +222,28 @@ class _RuleBuilder:
             return False
         return all(self.trick_levels.get(trick, 0) >= level for trick, level in alt.get("tricks", {}).items())
 
-    def build(self, requirement: Optional[list[dict[str, Any]]]) -> Optional[Rule] | Impossible:
-        """None = always accessible; IMPOSSIBLE = never (every alternative needs tricks the player hasn't)."""
+    def build(self, requirement: Optional[list[dict[str, Any]]], region: Optional[int] = None,
+              before_events: bool = False) -> Optional[Rule] | Impossible:
+        """
+        None = always accessible; IMPOSSIBLE = never (every alternative needs tricks the player hasn't).
+        region: where the requirement applies (for routes needing an event not to have happened yet).
+        before_events: for the map before events, without the routes those events open.
+        """
         if requirement is None:
             return None
         allowed = [alt for alt in requirement if self.allows(alt)]
+        if before_events:
+            allowed = [alt for alt in allowed if not self.dangerous_events.intersection(alt.get("has", ()))]
+        elif self.strict_events and region is None:
+            allowed = [alt for alt in allowed if not alt.get("not_yet")]
         if not allowed:
             return IMPOSSIBLE
-        if any(self.free(alt) for alt in allowed):
+        if any(self.free(alt) for alt in allowed if before_events or not (self.strict_events and alt.get("not_yet"))):
             return None                       # only needs tricks, settings or events the player has
-        alternatives = [self.alternative(alt) for alt in allowed]
+        alternatives = [self.alternative(alt, self.before_events[region]
+                                         if self.strict_events and not before_events and alt.get("not_yet")
+                                         else None, before_events)
+                        for alt in allowed]
         if len(alternatives) == 1:
             return alternatives[0]
         return lambda state: any(alt(state) for alt in alternatives)
@@ -220,10 +260,25 @@ def create_regions(world: "MetroidDreadWorld") -> None:
     multiworld.regions.append(menu)
     multiworld.regions.extend(regions)
     entrance = menu.connect(regions[logic["start_region"]])
+    # On a changed layout, the map before events (see _RuleBuilder.strict_events): its own regions and
+    # connections (no locations), reachable from the same start.
+    before: list[Region] = []
+    if rules.strict_events:
+        before = [Region(r["name"] + BEFORE_EVENTS, player, multiworld) for r in logic["regions"]]
+        multiworld.regions.extend(before)
+        rules.before_events = before
+        before_entrance = menu.connect(before[logic["start_region"]], "Start" + BEFORE_EVENTS)
+    world.before_events = before
 
-    for data, region in zip(logic["regions"], regions):
+    def start_at(index: int) -> None:
+        starts = [(entrance, regions)] + ([(before_entrance, before)] if before else [])
+        for start_entrance, start_regions in starts:
+            start_entrance.connected_region.entrances.remove(start_entrance)
+            start_entrance.connect(start_regions[index])
+
+    for index, (data, region) in enumerate(zip(logic["regions"], regions)):
         for event in data["events"]:
-            rule = rules.build(event["rule"])
+            rule = rules.build(event["rule"], index)
             if rule is IMPOSSIBLE:
                 continue                      # needs tricks above the player's levels
             location = DreadLocation(player, event["location"], None, region)
@@ -232,11 +287,22 @@ def create_regions(world: "MetroidDreadWorld") -> None:
             location.place_locked_item(
                 DreadItem(event["item"], ItemClassification.progression, None, player))
             region.locations.append(location)
+            if before and event["item"] not in rules.dangerous_events:
+                # The same event on the map before events, for that map only (never one it waits for).
+                rule = rules.build(event["rule"], index, before_events=True)
+                if rule is not IMPOSSIBLE:
+                    location = DreadLocation(player, event["location"] + BEFORE_EVENTS, None, before[index])
+                    location.show_in_spoiler = False
+                    if rule:
+                        location.access_rule = rule
+                    location.place_locked_item(DreadItem(event["item"] + BEFORE_EVENTS,
+                                                         ItemClassification.progression, None, player))
+                    before[index].locations.append(location)
 
         for pickup in data["pickups"]:
             location = DreadLocation(player, _LOCATION_BY_INDEX[pickup["index"]],
                                      DREAD_LOCATION_BASE + pickup["index"], region)
-            rule = rules.build(pickup["rule"])
+            rule = rules.build(pickup["rule"], index)
             if rule is IMPOSSIBLE:
                 location.access_rule = lambda state: False   # moved by _settle_unreachable()
             elif rule:
@@ -244,45 +310,319 @@ def create_regions(world: "MetroidDreadWorld") -> None:
             region.locations.append(location)
 
     for source, target, requirement in logic["edges"]:
-        rule = rules.build(requirement)
+        rule = rules.build(requirement, source)
         if rule is not IMPOSSIBLE:
-            regions[source].connect(regions[target], rule=rule)
+            edge = regions[source].connect(regions[target], rule=rule)
+            if before and any(alt.get("not_yet") for alt in requirement or ()):
+                # Archipelago only re-checks an entrance whose rule looks at another region when told which.
+                multiworld.register_indirect_condition(before[source], edge)
+        if before:
+            rule = rules.build(requirement, before_events=True)
+            if rule is not IMPOSSIBLE:
+                before[source].connect(before[target], rule=rule)
 
     # Transporters: one entrance each, wired to its destination per seed (rewired if a wiring fails).
     transporters = {t["name"]: t for t in logic["transporters"]}
-    exits = {}
-    for name, transporter in transporters.items():
-        rule = rules.build(transporter["rule"])
-        exits[name] = regions[transporter["region"]].connect(
-            regions[transporters[transporter["default"]]["region"]],
-            rule=None if rule is IMPOSSIBLE else rule)
-        if rule is IMPOSSIBLE:
-            exits[name].access_rule = lambda state: False
+    exits: dict[tuple[str, int], Any] = {}         # (name, 0 = the map, 1 = the map before events) -> exit
+    for copy, copy_regions in enumerate((regions, before) if before else (regions,)):
+        for name, transporter in transporters.items():
+            rule = rules.build(transporter["rule"], transporter["region"], before_events=bool(copy))
+            exits[(name, copy)] = copy_regions[transporter["region"]].connect(
+                copy_regions[transporters[transporter["default"]]["region"]],
+                f"{name} (transporter)" + (" (before events)" if copy else ""),
+                rule=None if rule is IMPOSSIBLE else rule)
+            if rule is IMPOSSIBLE:
+                exits[(name, copy)].access_rule = lambda state: False
 
     def wire(connections: dict[str, str]) -> None:
-        for name, destination in connections.items():
-            exit_ = exits[name]
+        for (name, copy), exit_ in exits.items():
             exit_.connected_region.entrances.remove(exit_)
-            exit_.connect(regions[transporters[destination]["region"]])
+            exit_.connect((before if copy else regions)[transporters[connections[name]]["region"]])
         world.transporter_connections = connections
 
+    world.doors = DoorLocks(world, logic, regions, rules, before)
     tracker = getattr(world.multiworld, "dread_tracker", None)
     if tracker:
         wire(tracker.get("transporter_connections") or {name: t["default"] for name, t in transporters.items()})
-        _choose_start(world, menu, entrance, regions, logic)
+        world.doors.lock({**world.doors.defaults(), **(tracker.get("door_locks") or {})})
+        _choose_start(world, start_at, regions, logic)
     else:
-        # A shuffled wiring may leave the game unbeatable (even between regions, Randovania only checks that
-        # every region connects): try others, as Randovania regenerates.
-        attempts = 1 if world.options.transporter_mode.value == 0 else 30
+        # A shuffled wiring (or door locks) may leave the game unbeatable (even between regions, Randovania
+        # only checks that every region connects): try others, as Randovania regenerates.
+        shuffled = world.options.transporter_mode.value != 0 or world.options.door_lock_mode == DoorLockMode.option_by_type
+        attempts = 30 if shuffled else 1
         for attempt in range(attempts):
             wire(transporter_wiring(world, logic))
+            world.doors.lock(world.doors.distribute())
             try:
-                _choose_start(world, menu, entrance, regions, logic)
+                _choose_start(world, start_at, regions, logic)
                 break
             except OptionError:
                 if attempt == attempts - 1:
                     raise
     _settle_unreachable(world, regions, logic)
+
+
+# The door sides Randovania makes Power Beam doors for the Other page's "Remove Grapple and Wave locks in the
+# path to Itorash" (its Dread base patches).
+ITORASH_DOORS = ("Hanubia - Entrance Tall Room - Door to Total Recharge Station North",
+                 "Hanubia - Total Recharge Station North - Door to Gold Chozo Warrior Arena")
+BACK_IMPOSSIBLE, BACK_IF_MATCHING, BACK_BLAST = (
+    "front-blast-back-impossible", "front-blast-back-if-matching", "front-blast-back-blast")
+
+
+class DoorLocks:
+    """
+    The changeable doors (Randovania's Door Locks page): each door side's entrance to the side it leads to,
+    and the events its locks give once opened, built from the lock each side has this seed the way
+    Randovania's world graph builds a door's connection (world_graph_factory._create_dock_connection).
+    """
+
+    def __init__(self, world: "MetroidDreadWorld", logic: dict[str, Any], regions: list[Region],
+                 rules: _RuleBuilder, before: list[Region]) -> None:
+        self.world = world
+        self.rules = rules
+        self.regions = regions
+        self.sides = {side["name"]: side for side in logic["doors"]}
+        self.weaknesses = {weakness["name"]: weakness for weakness in logic["door_weaknesses"]}
+        self.order = [weakness["name"] for weakness in logic["door_weaknesses"]]
+        self.distributor = logic["door_distributor"]
+        self.exits = {name: regions[side["region"]].connect(regions[self.sides[side["partner"]]["region"]], name)
+                      for name, side in self.sides.items()}
+        # The same doors on the map before events (see _RuleBuilder.strict_events), when there is one.
+        self.before_exits = {name: before[side["region"]].connect(before[self.sides[side["partner"]]["region"]],
+                                                                  name + BEFORE_EVENTS)
+                             for name, side in self.sides.items()} if before else {}
+        self.events: dict[str, list[DreadLocation]] = {}
+        self.locks: dict[str, str] = {}
+        self.to_lock: list[str] = []         # Individually: one side of each door to lock after the fill
+        self.change_to: set[str] = set()
+
+    def defaults(self) -> dict[str, str]:
+        return {name: side["default"] for name, side in self.sides.items()}
+
+    def changed(self) -> dict[str, str]:
+        """The sides whose lock isn't the original one: side name -> lock."""
+        return {name: lock for name, lock in self.locks.items() if lock != self.sides[name]["default"]}
+
+    def region(self, name: str) -> Region:
+        return self.regions[self.sides[name]["region"]]
+
+    def lock(self, locks: dict[str, str]) -> None:
+        """Give each door side its lock (side name -> lock), rebuilding the entrances and lock events."""
+        self.locks = dict(locks)
+        for name in self.sides:
+            self._build(name)
+
+    def _open(self, name: str, lock: str) -> Optional[list[dict[str, Any]]]:
+        side = self.sides[name]           # a side's own requirement only applies to its original lock
+        if lock == side["default"] and "open_override" in side:
+            return side["open_override"]
+        return self.weaknesses[lock]["open"]
+
+    def _unlock(self, name: str, lock: str) -> Optional[list[dict[str, Any]]]:
+        side = self.sides[name]
+        if lock == side["default"] and "lock_override" in side:
+            return side["lock_override"]
+        return self.weaknesses[lock]["lock"]["rule"]
+
+    def _all(self, requirements: list[Optional[list[dict[str, Any]]]], events: list[str],
+             before_events: bool = False) -> Optional[Rule] | Impossible:
+        """All of the requirements and events, as one rule (for the map before events: with its events)."""
+        built = [self.rules.build(requirement, before_events=before_events) for requirement in requirements]
+        if before_events:
+            events = [event + BEFORE_EVENTS for event in events]
+        if IMPOSSIBLE in built:
+            return IMPOSSIBLE
+        parts = [rule for rule in built if rule is not None]
+        player = self.world.player
+        if events:
+            needed = tuple(events)
+            parts.append(lambda state: state.has_all(needed, player))
+        if not parts:
+            return None
+        if len(parts) == 1:
+            return parts[0]
+        return lambda state: all(part(state) for part in parts)
+
+    def _build(self, name: str) -> None:
+        side = self.sides[name]
+        partner = self.sides[side["partner"]]
+        lock, back = self.locks[name], self.locks[side["partner"]]
+        front_lock, back_lock = self.weaknesses[lock].get("lock"), self.weaknesses[back].get("lock")
+        needs, gains, unlock = [], [], []
+        if front_lock:
+            needs.append(side["lock_event"])
+            gains.append(side)
+            unlock.append(self._unlock(name, lock))
+        if back_lock:
+            needs.append(partner["lock_event"])
+            if not (back_lock["type"] == BACK_IMPOSSIBLE or (back_lock["type"] == BACK_IF_MATCHING and lock != back)):
+                gains.append(partner)                 # the other side's lock can be opened from here too
+                if back_lock["type"] == BACK_BLAST and lock != back:
+                    unlock.append(self._unlock(partner["name"], back))
+
+        for location in self.events.pop(name, []):
+            location.parent_region.locations.remove(location)
+        events = []
+        for exits, before_events in ((self.exits, False), (self.before_exits, True)):
+            if name not in exits:
+                continue
+            rule = self._all([self._open(name, lock)], needs, before_events)
+            exits[name].access_rule = (lambda state: False) if rule is IMPOSSIBLE else rule or (lambda state: True)
+            region = exits[name].parent_region
+            unlock_rule = self._all(unlock, [], before_events)
+            if gains and unlock_rule is not IMPOSSIBLE:
+                player = self.world.player
+                suffix = BEFORE_EVENTS if before_events else ""
+                for gained in gains:
+                    location = DreadLocation(player, f"{name} [{gained['lock_resource']}]{suffix}", None, region)
+                    location.show_in_spoiler = not before_events
+                    if unlock_rule:
+                        location.access_rule = unlock_rule
+                    location.place_locked_item(DreadItem(gained["lock_event"] + suffix,
+                                                         ItemClassification.progression, None, player))
+                    region.locations.append(location)
+                    events.append(location)
+        self.events[name] = events
+
+    def distribute(self) -> dict[str, str]:
+        """
+        Each side's lock before the fill, as Randovania's dock weakness distributor sets them for the Door
+        Locks option's mode (distribute_pre_fill_weaknesses). Individually, the doors to change are only
+        unlocked here; lock_after_fill() locks them.
+        """
+        options = self.world.options
+        locks = self.defaults()
+        modified = set()
+        unlocked = self.distributor["unlocked"]
+        if options.hanubia_easier_path_to_itorash:
+            for name in ITORASH_DOORS:
+                locks[name] = unlocked
+                modified.add(name)
+        self.to_lock = []
+        mode = options.door_lock_mode.value
+        change_from = set(options.doors_to_change.value)
+        self.change_to = set(options.change_doors_to.value)
+        if mode == DoorLockMode.option_by_type:
+            change_from.discard(unlocked)            # Randovania's page doesn't allow it
+        else:
+            self.change_to.add(unlocked)
+        if mode == DoorLockMode.option_unmodified or not change_from:
+            return locks
+        to_shuffle = [name for name, side in self.sides.items()
+                      if name not in modified and side["default"] in change_from and not side["exclude"]]
+        rng = self.world.random
+
+        if mode == DoorLockMode.option_individually:
+            unlock = set(to_shuffle) | {self.sides[name]["partner"] for name in to_shuffle}
+            for name in unlock:
+                locks[name] = unlocked
+            doors = []                                # one side of each door
+            for name in sorted(unlock):
+                if self.sides[name]["partner"] not in doors:
+                    doors.append(name)
+            rng.shuffle(doors)
+            self.to_lock = doors[:int(len(doors) * self.distributor["to_shuffle_proportion"])]
+            return locks
+
+        # By Type: each lock to change becomes one of the locks to change to (at random, every one used
+        # when there are enough), the door's other side following.
+        if not self.change_to:
+            raise OptionError(f"Metroid Dread: {self.world.player_name} has no Change Doors To lock chosen.")
+        sources = sorted(change_from)
+        targets = sorted(self.change_to)
+        while len(targets) < len(sources):
+            targets.extend(sorted(self.change_to))
+        targets.sort()
+        rng.shuffle(sources)
+        rng.shuffle(targets)
+        mapping = dict(zip(sources, targets))
+        remaining = list(to_shuffle)
+        for name in to_shuffle:
+            partner = self.sides[name]["partner"]
+            if name not in remaining or partner not in remaining:
+                continue
+            # The side whose original lock comes first in Randovania's order sets the door's lock.
+            if self.order.index(self.sides[partner]["default"]) < self.order.index(self.sides[name]["default"]):
+                name, partner = partner, name
+            remaining.remove(partner)
+        for name in remaining:
+            new = mapping[self.sides[name]["default"]]
+            partner = self.sides[name]["partner"]
+            compatible = new not in self.sides[name]["incompatible"] and new not in self.sides[partner]["incompatible"]
+            locks[name] = new if compatible else unlocked
+        for name, side in self.sides.items():
+            if side["partner"] in remaining:
+                locks[name] = locks[side["partner"]]
+        return locks
+
+    def lock_after_fill(self) -> None:
+        """
+        Individually: lock each door to change, in turn, with a lock the player can open by the time they can
+        reach it (with the door closed), as Randovania's distribute_post_fill_weaknesses does with its resolver.
+        Archipelago's items are all placed by now, so every world's items count; a lock needing only items
+        reachable without the door never makes anything unreachable.
+        """
+        unlocked, closed = self.distributor["unlocked"], self.distributor["locked"]
+        for name in self.to_lock:
+            partner = self.sides[name]["partner"]
+            weights = {unlocked: 1.0}
+            if self.change_to != {unlocked}:
+                exits = [exits[side] for exits in (self.exits, self.before_exits) for side in (name, partner)
+                         if side in exits]
+                rules = [exit_.access_rule for exit_ in exits]
+                for exit_ in exits:
+                    exit_.access_rule = lambda state: False
+                state = self._state_reaching(name, partner)
+                for exit_, rule in zip(exits, rules):
+                    exit_.access_rule = rule
+                if state is not None:
+                    excluded = set(self.sides[name]["incompatible"]) | set(self.sides[partner]["incompatible"])
+                    candidates = self.change_to - excluded
+                    if (closed in candidates and self.region(name).can_reach(state)
+                            and self.region(partner).can_reach(state)):
+                        weights[closed] = 2.0         # closed for good: both sides are reachable without it
+                    for lock in sorted(candidates - set(weights) - {closed}):
+                        weakness = self.weaknesses[lock]
+                        if self._satisfied(weakness["open"], state) and (
+                                "lock" not in weakness or self._satisfied(weakness["lock"]["rule"], state)):
+                            weights[lock] = 1.0
+            choices = sorted(weights)
+            chosen = self.world.random.choices(choices, [weights[lock] for lock in choices])[0]
+            self.locks[name] = self.locks[partner] = chosen
+            self._build(name)
+            self._build(partner)
+        if self.before_exits and self.to_lock:
+            # The new locks' events on the map before events that it never reaches (e.g. after Kraid) would
+            # fail Archipelago's accessibility check: left out, as _settle_unreachable() does before the fill.
+            state = self.world.multiworld.get_all_state(False)
+            for events in self.events.values():
+                for location in list(events):
+                    if location.name.endswith(BEFORE_EVENTS) and not location.can_reach(state):
+                        location.parent_region.locations.remove(location)
+                        events.remove(location)
+
+    def _satisfied(self, requirement: Optional[list[dict[str, Any]]], state: CollectionState) -> bool:
+        rule = self.rules.build(requirement)
+        return rule is not IMPOSSIBLE and (rule is None or rule(state))
+
+    def _state_reaching(self, name: str, partner: str) -> Optional[CollectionState]:
+        """The items every world has, sphere by sphere, when either side of the door is first reached."""
+        multiworld = self.world.multiworld
+        state = CollectionState(multiworld)
+        sides = (self.region(name), self.region(partner))
+        remaining = [location for location in multiworld.get_filled_locations() if location.item.advancement]
+        while True:
+            if any(region.can_reach(state) for region in sides):
+                return state
+            sphere = [location for location in remaining if location.can_reach(state)]
+            if not sphere:
+                return None
+            for location in sphere:
+                state.collect(location.item, True, location)
+            collected = set(sphere)
+            remaining = [location for location in remaining if location not in collected]
 
 
 # Random Starting Pickups add upgrades "if necessary to make the game possible" (Randovania): when the starting
@@ -357,7 +697,7 @@ def transporter_wiring(world: "MetroidDreadWorld", logic: dict[str, Any]) -> dic
     return connections
 
 
-def _choose_start(world: "MetroidDreadWorld", menu: Region, entrance: Any, regions: list[Region],
+def _choose_start(world: "MetroidDreadWorld", start_at: Callable[[int], None], regions: list[Region],
                   logic: dict[str, Any]) -> None:
     """
     Pick where the game starts, at random from the Starting Area option, as Randovania does. As
@@ -374,12 +714,11 @@ def _choose_start(world: "MetroidDreadWorld", menu: Region, entrance: Any, regio
         # The client's tracker rebuilding a generated world: the slot data names the start chosen then
         # (and the starting items it added are already in the tracker's items).
         start = candidates[0]
-        entrance.connected_region.entrances.remove(entrance)
-        entrance.connect(regions[start["region"]])
+        start_at(start["region"])
         world.starting_location = start
         return
     world.random.shuffle(candidates)
-    events = [loc for region in regions for loc in region.locations if loc.address is None]
+    events = [loc for region in regions + world.before_events for loc in region.locations if loc.address is None]
     pickups = [loc for region in regions for loc in region.locations if loc.address is not None]
     plan = world._pickup_plan()
     extra_allowed = (world.options.maximum_random_starting_pickups.value
@@ -401,8 +740,8 @@ def _choose_start(world: "MetroidDreadWorld", menu: Region, entrance: Any, regio
     player = world.player
     reasons = []
     for start in candidates:
-        entrance.connected_region.entrances.remove(entrance)
-        entrance.connect(regions[start["region"]])
+        world.starting_location = start          # (rules check where the game starts)
+        start_at(start["region"])
         if not reachable([], everything=True)[1]:
             excluded = world.excluded_upgrades
             reasons.append(f"{start['name']} can't reach Raven Beak"
@@ -454,7 +793,7 @@ def _settle_unreachable(world: "MetroidDreadWorld", regions: list[Region], logic
         state.prog_items[player][name] = count
     for item in vanilla.values():
         state.prog_items[player][item] -= 1
-    events = [loc for region in regions for loc in region.locations if loc.address is None]
+    events = [loc for region in regions + world.before_events for loc in region.locations if loc.address is None]
     by_name = {loc.name: loc for region in regions for loc in region.locations}
     while True:
         state.sweep_for_advancements(locations=events)
@@ -472,6 +811,10 @@ def _settle_unreachable(world: "MetroidDreadWorld", regions: list[Region], logic
                           f"({', '.join(world.excluded_upgrades) or 'none'}) is needed to reach Raven Beak.")
 
     fallback = {t["index"]: t["region"] for t in logic["trick_only_pickups"]}
+    for region in world.before_events:         # its events that can't happen there (e.g. after Kraid)
+        for location in list(region.locations):
+            if not location.can_reach(state):
+                region.locations.remove(location)
     for region in regions:
         for location in list(region.locations):
             if location.can_reach(state):

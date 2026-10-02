@@ -139,7 +139,16 @@ CHOICE_LABELS: Dict[str, Dict[str, str]] = {
         "one_way_with_cycles": "One-way, with cycles",
         "one_way_with_replacement": "One-way, with replacement",
     },
+    "door_lock_mode": {"unmodified": "Unmodified", "individually": "Individually", "by_type": "By Type"},
 }
+# Randovania's description of each door lock mode, and our note on Individually.
+DOOR_MODE_TEXT = [
+    "Original door locks.",
+    "Randomizes each door individually.\n\nRandovania doesn't allow this mode in multiworld sessions: it picks "
+    "each door's lock after placing the items. Archipelago does the same once every world's items are placed, "
+    "giving each door a lock you can open by the time you can reach it.",
+    "Randomizes all doors by type, turning all of one type into another.",
+]
 # Randovania's description of each transporter mode.
 TRANSPORTER_MODE_TEXT = [
     "All transporters are connected to where they do in the original game.",
@@ -194,8 +203,8 @@ class ChoiceDropdown(MDButton):
 
 class StartingAreaInput:
     """
-    A set option's input (Starting Area, Transporters to randomize): a checkbox per key, selected = what the
-    YAML holds.
+    A set option's input (Starting Area, Transporters to randomize, the Door Locks lists): a checkbox per key,
+    selected = what the YAML holds.
     """
 
     def __init__(self, on_change: Callable[[], None]) -> None:
@@ -301,6 +310,8 @@ class OptionsTab(MDBoxLayout):
                 self._add_starting_area(form, saved_values)
             elif category == "Transporters":
                 self._add_transporters(form, saved_values)
+            elif category == "Door Locks":
+                self._add_door_locks(form, saved_values)
             else:
                 names = [name for name in category_options(category) if name in self.options]
                 if not names:
@@ -400,6 +411,69 @@ class OptionsTab(MDBoxLayout):
             description.text = "Controls where each transporter connects to.\n\n" + TRANSPORTER_MODE_TEXT[index]
             for box, _ in rows:
                 box.disabled = index == 0          # nothing is shuffled with the original connections
+        mode.bind(value=follow_mode)
+        follow_mode()
+
+    def _add_door_locks(self, form: MDBoxLayout, saved_values: Dict[str, Any]) -> None:
+        """Randovania's Door Locks page: the mode, the locks to change and the locks to change them to."""
+        from worlds.metroid_dread.Logic import load_logic
+        distributor = load_logic()["door_distributor"]
+        unlocked, closed = distributor["unlocked"], distributor["locked"]
+        mode_option = self.options["door_lock_mode"]
+        form.add_widget(self._option_row("door_lock_mode", mode_option,
+                                         saved_values.get("door_lock_mode", mode_option.default),
+                                         label="Randomization Mode"))
+        mode = self.inputs["door_lock_mode"]
+        description = _label(" ", theme_text_color="Secondary", padding=(0, dp(4), 0, dp(8)))
+        form.add_widget(description)
+
+        def order(locks) -> List[str]:
+            # Randovania's order: unlocked first, closed for good last, then the locks in both lists,
+            # shortest name first.
+            shared = set(distributor["change_from"]) & set(distributor["change_to"])
+            return sorted(locks, key=lambda lock: (lock != unlocked, lock == closed, lock not in shared,
+                                                   len(lock), lock))
+
+        columns = MDBoxLayout(orientation="horizontal", spacing=dp(24), adaptive_height=True)
+        inputs = {}
+        for name, title, text in (
+                ("doors_to_change", "Doors to Change", "Which door locks can be changed."),
+                ("change_doors_to", "Change Doors To", "Which locks a door can be changed to.")):
+            option = self.options[name]
+            chosen = set(option.from_any(saved_values.get(name, option.default)).value)
+            widget = StartingAreaInput(self._changed)
+            self.inputs[name] = inputs[name] = widget
+            column = MDBoxLayout(orientation="vertical", spacing=dp(2), adaptive_height=True, pos_hint={"top": 1})
+            column.add_widget(_label(f"[b]{title}[/b]", markup=True))
+            column.add_widget(_label(text, theme_text_color="Secondary", padding=(0, 0, 0, dp(6))))
+            for lock in order(option.valid_keys):
+                box = MDCheckbox(size_hint=(None, None), size=(dp(32), dp(32)), pos_hint={"center_y": 0.5})
+                box.active = lock in chosen
+                box.bind(active=lambda *_, widget=widget: widget.on_change())
+                widget.boxes[lock] = box
+                row = MDBoxLayout(orientation="horizontal", spacing=dp(8), size_hint_y=None, height=dp(30))
+                row.add_widget(box)
+                row.add_widget(_label(lock, pos_hint={"center_y": 0.5}))
+                column.add_widget(row)
+            columns.add_widget(column)
+        form.add_widget(columns)
+
+        def follow_mode(*_):
+            index = int(mode.value)
+            key = mode_option.name_lookup[mode.levels[index]]
+            description.text = DOOR_MODE_TEXT[mode.levels[index]]
+            for widget in inputs.values():
+                for box in widget.boxes.values():
+                    box.disabled = key == "unmodified"
+            # As Randovania's page: By Type never changes Power Beam doors; the others can always unlock.
+            from_unlocked = inputs["doors_to_change"].boxes[unlocked]
+            to_unlocked = inputs["change_doors_to"].boxes[unlocked]
+            if key == "by_type":
+                from_unlocked.active = False
+            else:
+                to_unlocked.active = True
+            from_unlocked.disabled = key != "individually"
+            to_unlocked.disabled = key != "by_type"
         mode.bind(value=follow_mode)
         follow_mode()
 
