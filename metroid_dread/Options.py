@@ -377,10 +377,41 @@ class ShuffledEnergyParts(Range):
     default = 16
 
 
+# The exported logic, for the options built from it.
+_LOGIC = json.loads(pkgutil.get_data(__package__, "data/logic.json"))
+
 # Where the game can start (Randovania's Starting Area page), from the exported logic, in its order.
-START_LOCATIONS = [start["name"] for start in
-                   json.loads(pkgutil.get_data(__package__, "data/logic.json"))["start_locations"]]
+START_LOCATIONS = [start["name"] for start in _LOGIC["start_locations"]]
 DEFAULT_START = "Artaria - Intro Room"
+
+
+# The transporter pairs (Randovania's Transporters page lists each pair by its first name).
+TRANSPORTER_PAIRS = sorted({min(t["name"], t["default"]) for t in _LOGIC["transporters"]})
+
+
+class TransporterMode(Choice):
+    """
+    Controls where each transporter (elevator or shuttle) connects to, as on Randovania's Transporters page.
+    Original Connections: as in the original game. Two-way, Between Regions: after taking a transporter, the
+    transporter in the room you are in will bring you back to where you were; a transporter never connects to
+    another in the same region, and all regions stay reachable. Two-way, Unchecked: the same without those
+    checks. One-way, With Cycles: each transporter leads to a random transporter's room, each room used once.
+    One-way, With Replacement: each leads to a random transporter's room, rooms may repeat. Teleportals stay.
+    """
+    display_name = "Transporters"
+    option_original_connections = 0
+    option_two_way_between_regions = 1
+    option_two_way_unchecked = 2
+    option_one_way_with_cycles = 3
+    option_one_way_with_replacement = 4
+    default = 0
+
+
+class TransportersToRandomize(OptionSet):
+    """The transporter pairs the Transporters option shuffles (both ends of each); the rest stay as they are."""
+    display_name = "Transporters to randomize"
+    valid_keys = TRANSPORTER_PAIRS
+    default = frozenset(TRANSPORTER_PAIRS)
 
 
 class StartingLocations(OptionSet):
@@ -540,6 +571,8 @@ class MetroidDreadOptions(PerGameCommonOptions, TrickOptions, PickupOptions, Lig
     shuffle_screw_attack: ShuffleScrewAttack
     minimum_random_starting_pickups: MinimumRandomStartingPickups
     pickup_model_style: PickupModelStyle
+    transporter_mode: TransporterMode
+    transporters_to_randomize: TransportersToRandomize
     starting_locations: StartingLocations
     hanubia_shortcut_no_grapple: HanubiaShortcutNoGrapple
     hanubia_easier_path_to_itorash: HanubiaEasierPathToItorash
@@ -582,6 +615,7 @@ dread_option_groups = [
                                 StartingEnergyParts, ShuffledEnergyParts]
                 + [cls for _, cls in PROGRESSIVE_OPTIONS.values()] + [field.type for field in fields(PickupOptions)
                                                                       if field.name.startswith("pickup_")]),
+    OptionGroup("Transporters", [TransporterMode, TransportersToRandomize]),
     OptionGroup("Starting Area", [StartingLocations]),
     OptionGroup("Energy", [ImmediateEnergyParts, EnergyPerTank, ConstantHeatDamage, HeatDamagePerSecond,
                            ConstantColdDamage, ColdDamagePerSecond, ConstantLavaDamage, LavaDamagePerSecond]),

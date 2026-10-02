@@ -322,7 +322,7 @@ def _build_patch_data(patch: dict, pickup_data: dict[int, dict]) -> dict[str, An
         "starting_items":           _build_starting_items(patch),
         "starting_text":            [[]],
         "pickups":                  pickups_list,
-        "elevators":                [],
+        "elevators":                patch.get("elevators", []),   # shuffled transporters (Transporters option)
         "hints":                    patch.get("hints", []),   # Navigation Station (ADAM) hints
         "text_patches":             {},
         "spoiler_log":              {},

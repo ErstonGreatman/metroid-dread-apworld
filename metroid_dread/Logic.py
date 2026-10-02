@@ -248,7 +248,40 @@ def create_regions(world: "MetroidDreadWorld") -> None:
         if rule is not IMPOSSIBLE:
             regions[source].connect(regions[target], rule=rule)
 
-    _choose_start(world, menu, entrance, regions, logic)
+    # Transporters: one entrance each, wired to its destination per seed (rewired if a wiring fails).
+    transporters = {t["name"]: t for t in logic["transporters"]}
+    exits = {}
+    for name, transporter in transporters.items():
+        rule = rules.build(transporter["rule"])
+        exits[name] = regions[transporter["region"]].connect(
+            regions[transporters[transporter["default"]]["region"]],
+            rule=None if rule is IMPOSSIBLE else rule)
+        if rule is IMPOSSIBLE:
+            exits[name].access_rule = lambda state: False
+
+    def wire(connections: dict[str, str]) -> None:
+        for name, destination in connections.items():
+            exit_ = exits[name]
+            exit_.connected_region.entrances.remove(exit_)
+            exit_.connect(regions[transporters[destination]["region"]])
+        world.transporter_connections = connections
+
+    tracker = getattr(world.multiworld, "dread_tracker", None)
+    if tracker:
+        wire(tracker.get("transporter_connections") or {name: t["default"] for name, t in transporters.items()})
+        _choose_start(world, menu, entrance, regions, logic)
+    else:
+        # A shuffled wiring may leave the game unbeatable (even between regions, Randovania only checks that
+        # every region connects): try others, as Randovania regenerates.
+        attempts = 1 if world.options.transporter_mode.value == 0 else 30
+        for attempt in range(attempts):
+            wire(transporter_wiring(world, logic))
+            try:
+                _choose_start(world, menu, entrance, regions, logic)
+                break
+            except OptionError:
+                if attempt == attempts - 1:
+                    raise
     _settle_unreachable(world, regions, logic)
 
 
@@ -257,6 +290,71 @@ def create_regions(world: "MetroidDreadWorld") -> None:
 # STARTING_PICKUPS_TARGET (fewer, and starts deep in the game still failed to fill). Starts reaching some pickups
 # fill as they are.
 STARTING_PICKUPS_TARGET = 6
+
+
+def transporter_wiring(world: "MetroidDreadWorld", logic: dict[str, Any]) -> dict[str, str]:
+    """
+    Where each transporter leads (transporter name -> the transporter it sends you to), as Randovania's
+    teleporter distributor does for the Transporters option's mode. Pairs not chosen to be randomized keep
+    their original destination.
+    """
+    transporters = {t["name"]: t for t in logic["transporters"]}
+    connections = {name: t["default"] for name, t in transporters.items()}
+    mode = world.options.transporter_mode.value
+    if mode == 0:
+        return connections
+    chosen = world.options.transporters_to_randomize.value
+    editable = sorted(name for name, t in transporters.items() if min(name, t["default"]) in chosen)
+    rng = world.random
+
+    def region_of(name: str) -> str:
+        return name.split(" - ", 1)[0]
+
+    if mode in (1, 2):
+        if mode == 2:
+            pool = list(editable)
+            rng.shuffle(pool)
+            while pool:
+                a, b = pool.pop(), pool.pop()
+                connections[a], connections[b] = b, a
+            return connections
+        while True:   # Randovania's try_randomize_teleporters: between regions, every region reachable
+            pairs: dict[str, str] = {}
+            remaining = list(editable)
+            by_region: dict[str, list[str]] = {}
+            for name in remaining:
+                by_region.setdefault(region_of(name), []).append(name)
+            failed = False
+            while remaining:
+                sources = max(by_region.values(), key=len)
+                targets = [name for name in remaining if name not in sources]
+                if not targets:
+                    failed = True
+                    break
+                source, target = sources[0], rng.choice(targets)
+                pairs[source], pairs[target] = target, source
+                for name in (source, target):
+                    by_region[region_of(name)].remove(name)
+                    remaining.remove(name)
+            if failed:
+                continue
+            # Every transporter reachable from the first: through its region, or the room another leads to.
+            unreached = list(editable)
+            frontier = [unreached.pop(0)]
+            while unreached and frontier:
+                found = [name for name in unreached
+                         if any(region_of(name) == region_of(f) or name == pairs[f] for f in frontier)]
+                for name in found:
+                    unreached.remove(name)
+                frontier = found
+            if not unreached:
+                connections.update(pairs)
+                return connections
+    targets = list(editable)
+    rng.shuffle(targets)
+    for name in editable:
+        connections[name] = rng.choice(targets) if mode == 4 else targets.pop()
+    return connections
 
 
 def _choose_start(world: "MetroidDreadWorld", menu: Region, entrance: Any, regions: list[Region],

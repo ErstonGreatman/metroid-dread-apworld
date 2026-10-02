@@ -132,7 +132,26 @@ CHOICE_LABELS: Dict[str, Dict[str, str]] = {
         "nothing": "Energy Transfer Module/Nothing's data",
         "random_pickup": "A random item data",
     },
+    "transporter_mode": {
+        "original_connections": "Original connections",
+        "two_way_between_regions": "Two-way, between regions",
+        "two_way_unchecked": "Two-way, unchecked",
+        "one_way_with_cycles": "One-way, with cycles",
+        "one_way_with_replacement": "One-way, with replacement",
+    },
 }
+# Randovania's description of each transporter mode.
+TRANSPORTER_MODE_TEXT = [
+    "All transporters are connected to where they do in the original game.",
+    "After taking a transporter, the transporter in the room you are in will bring you back to where you were. "
+    "A transporter will never connect to another in the same region. "
+    "This is the only non-vanilla setting which guarantees that all regions are reachable.",
+    "After taking a transporter, the transporter in the room you are in will bring you back to where you were.",
+    "All transporters bring you to an elevator room, but going backwards can go somewhere else. "
+    "All rooms are used as a destination exactly once, causing all transporters to be separated into loops.",
+    "All transporters bring you to an elevator room, but going backwards can go somewhere else. "
+    "Rooms can be used as a destination multiple times, causing transporter which you can possibly not come back to.",
+]
 
 
 class ChoiceDropdown(MDButton):
@@ -174,7 +193,10 @@ class ChoiceDropdown(MDButton):
 
 
 class StartingAreaInput:
-    """The Starting Area option's input: a checkbox per starting place (selected = what the YAML holds)."""
+    """
+    A set option's input (Starting Area, Transporters to randomize): a checkbox per key, selected = what the
+    YAML holds.
+    """
 
     def __init__(self, on_change: Callable[[], None]) -> None:
         self.boxes: Dict[str, MDCheckbox] = {}
@@ -277,6 +299,8 @@ class OptionsTab(MDBoxLayout):
                 self._add_lights(form, saved_values)
             elif category == "Starting Area":
                 self._add_starting_area(form, saved_values)
+            elif category == "Transporters":
+                self._add_transporters(form, saved_values)
             else:
                 names = [name for name in category_options(category) if name in self.options]
                 if not names:
@@ -335,6 +359,49 @@ class OptionsTab(MDBoxLayout):
                            else next(iter(self.categories)))
         self._show_preset_info()
         self._update_modified()
+
+    def _add_transporters(self, form: MDBoxLayout, saved_values: Dict[str, Any]) -> None:
+        """Randovania's Transporters page: the mode, and which transporter pairs it shuffles."""
+        from worlds.metroid_dread.Logic import load_logic
+        mode_option = self.options["transporter_mode"]
+        form.add_widget(self._option_row("transporter_mode", mode_option,
+                                         saved_values.get("transporter_mode", mode_option.default),
+                                         label=" ", label_width=dp(1)))
+        mode = self.inputs["transporter_mode"]
+        description = _label(" ", theme_text_color="Secondary", padding=(0, dp(4), 0, dp(8)))
+        form.add_widget(description)
+
+        option = self.options["transporters_to_randomize"]
+        chosen = set(option.from_any(saved_values.get("transporters_to_randomize", option.default)).value)
+        widget = StartingAreaInput(self._changed)
+        self.inputs["transporters_to_randomize"] = widget
+        defaults = {t["name"]: t["default"] for t in load_logic()["transporters"]}
+        form.add_widget(_label("[b]Transporters to randomize[/b]", markup=True))
+        rows = []
+        for pair in sorted(option.valid_keys):
+            box = MDCheckbox(size_hint=(None, None), size=(dp(32), dp(32)), pos_hint={"center_y": 0.5})
+            box.active = pair in chosen
+            box.bind(active=lambda *_: widget.on_change())
+            # The other end follows (greyed), as on Randovania's page.
+            reverse = MDCheckbox(size_hint=(None, None), size=(dp(32), dp(32)), pos_hint={"center_y": 0.5},
+                                 disabled=True, active=box.active)
+            box.bind(active=lambda _, active, reverse=reverse: setattr(reverse, "active", active))
+            widget.boxes[pair] = box
+            row = MDBoxLayout(orientation="horizontal", spacing=dp(6), size_hint_y=None, height=dp(30))
+            row.add_widget(box)
+            row.add_widget(_label(pair, pos_hint={"center_y": 0.5}))
+            row.add_widget(reverse)
+            row.add_widget(_label(defaults[pair], theme_text_color="Secondary", pos_hint={"center_y": 0.5}))
+            rows.append((box, row))
+            form.add_widget(row)
+
+        def follow_mode(*_):
+            index = int(mode.value)
+            description.text = "Controls where each transporter connects to.\n\n" + TRANSPORTER_MODE_TEXT[index]
+            for box, _ in rows:
+                box.disabled = index == 0          # nothing is shuffled with the original connections
+        mode.bind(value=follow_mode)
+        follow_mode()
 
     def _add_starting_area(self, form: MDBoxLayout, saved_values: Dict[str, Any]) -> None:
         """Randovania's Starting Area page: the starting places by region, with quick fills."""
@@ -472,7 +539,9 @@ class OptionsTab(MDBoxLayout):
             row.add_widget(widget)
             row.add_widget(Widget())
         elif issubclass(option, Choice) and not option.__module__.endswith("TrickOptions"):
-            widget = ChoiceDropdown(option, CHOICE_LABELS.get(name), width=dp(300) if name in CHOICE_LABELS else dp(200))
+            widget = ChoiceDropdown(option, CHOICE_LABELS.get(name),
+                                    width=dp(360) if name == "transporter_mode" else
+                                    dp(300) if name in CHOICE_LABELS else dp(200))
             widget.value = widget.levels.index(option.from_any(value).value)
             if right:
                 row.add_widget(Widget())
@@ -914,7 +983,7 @@ class OptionsTab(MDBoxLayout):
                     values[name] = option.name_lookup[level]
                 continue
             if issubclass(option, OptionSet):
-                if not widget.selected:
+                if not widget.selected and name == "starting_locations":
                     return f"Choose at least one {label}.", values
                 values[name] = sorted(widget.selected)
                 continue

@@ -285,7 +285,24 @@ def export(randovania_dir: str) -> dict:
             i = parent[i]
         return i
 
-    trivial = {(n.node_index, c.target) for n in nodes for c in n.connections if c.requirement.is_trivial()}
+    # Transporters (elevators and shuttles, Randovania's Transporters page) are wired per seed by the world,
+    # so their connections are kept out of the merge and the edges, and listed on their own.
+    from randovania.game_description.db.dock_node import DockNode
+    teleporter_types = game.dock_type_database.all_teleporter_dock_types
+    node_by_db = {n.database_node: n for n in nodes if n.database_node is not None}
+
+    def is_dock(n, kinds) -> bool:
+        db = n.database_node
+        return isinstance(db, DockNode) and kinds(db.dock_type)
+
+    transporter_nodes = [n for n in nodes if is_dock(n, lambda t: t in teleporter_types)]
+    teleportal_nodes = [n for n in nodes if is_dock(n, lambda t: t.extra.get("is_teleportal", False))]
+    default_target = {n.node_index: node_by_db[game.region_list.node_by_identifier(n.database_node.default_connection)]
+                      for n in transporter_nodes + teleportal_nodes}
+    transporter_connections = {(n.node_index, default_target[n.node_index].node_index) for n in transporter_nodes}
+
+    trivial = {(n.node_index, c.target) for n in nodes for c in n.connections if c.requirement.is_trivial()
+               and (n.node_index, c.target) not in transporter_connections}
     for a, b in trivial:
         if (b, a) in trivial and not nodes[a].require_collected_to_leave and not nodes[b].require_collected_to_leave:
             parent[find(a)] = find(b)
@@ -335,6 +352,8 @@ def export(randovania_dir: str) -> dict:
         if n.require_collected_to_leave:
             leave = sorted(_event_name(r) for r, _ in n.resource_gain(rdb))
         for c in n.connections:
+            if (n.node_index, c.target) in transporter_connections:
+                continue                                  # wired per seed: "transporters" below
             dst = region_id[find(c.target)]
             if src == dst:
                 continue
@@ -400,6 +419,35 @@ def export(randovania_dir: str) -> dict:
                                "name": n.full_name(separator=" - ")})
     hint_nodes.sort(key=lambda h: h["hint_id"])
 
+    # Transporters: each one's region (where you leave from, and arrive at when sent to it), the requirement
+    # to use it, its original destination, and what the patcher needs (Randovania's patch data: the
+    # transporter's actor, the start-point actor you arrive at, the destination's room name).
+    def area_name(n) -> str:
+        return f"{n.region.name} - {n.area.name}"
+
+    def connection_rule(n):
+        conn = next(c for c in n.connections if c.target == default_target[n.node_index].node_index)
+        return _convert_requirement(conn.requirement, None)
+
+    transporters = [{
+        "name": area_name(n),
+        "region": region_id[find(n.node_index)],
+        "rule": connection_rule(n),
+        "default": area_name(default_target[n.node_index]),
+        "scenario": n.region.extra["scenario_id"],
+        "actor": n.database_node.extra["actor_name"],
+        "start_actor": n.database_node.extra["start_point_actor_name"],
+        "room_name": n.database_node.extra.get("transporter_name", area_name(n)),
+    } for n in transporter_nodes]
+    # Teleportals stay where they lead; the patcher still lists them when transporters are shuffled.
+    teleportals = [{
+        "teleporter": {"scenario": n.region.extra["scenario_id"], "actor": n.database_node.extra["actor_name"]},
+        "destination": {"scenario": default_target[n.node_index].region.extra["scenario_id"],
+                        "actor": default_target[n.node_index].database_node.extra["start_point_actor_name"]},
+        "connection_name": default_target[n.node_index].database_node.extra.get(
+            "transporter_name", area_name(default_target[n.node_index])),
+    } for n in teleportal_nodes]
+
     # Where the game can start (Randovania's Starting Area page): every node it allows, with the
     # start-point actor its patcher uses ("Artaria - Intro Room" is the original start).
     start_locations = []
@@ -437,6 +485,8 @@ def export(randovania_dir: str) -> dict:
         "tricks": tricks,
         "start_region": region_id[find(start_state.node.node_index)],
         "start_locations": start_locations,
+        "transporters": transporters,
+        "teleportals": teleportals,
         "victory_item": "Event: Ship",
         "damage_reductions": damage,
         "regions": regions,

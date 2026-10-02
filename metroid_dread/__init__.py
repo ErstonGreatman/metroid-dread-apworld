@@ -190,6 +190,28 @@ class MetroidDreadWorld(World):
             counts[item] = counts.get(item, 0) + 1
         return counts
 
+    def _elevator_patches(self) -> List[Dict[str, Any]]:
+        """Where each transporter takes you, for the patcher (as Randovania's patch data)."""
+        if self.options.transporter_mode.value == 0:
+            return []
+        logic = load_logic()
+        transporters = {t["name"]: t for t in logic["transporters"]}
+        elevators = []
+        for name, destination in self.transporter_connections.items():
+            source, target = transporters[name], transporters[destination]
+            elevators.append({
+                "teleporter": {"scenario": source["scenario"], "actor": source["actor"]},
+                "destination": {"scenario": target["scenario"], "actor": target["start_actor"]},
+                "connection_name": target["room_name"],
+            })
+        elevators += [dict(teleportal) for teleportal in logic["teleportals"]]
+        # Randovania's special case: the Ghavoran Flipper train has a second actor that must follow.
+        for elevator in list(elevators):
+            if elevator["teleporter"]["actor"] == "wagontrain_quarantine_with_cutscene_000":
+                elevators.append({**elevator, "teleporter": {**elevator["teleporter"],
+                                                              "actor": "wagontrain_quarantine_000"}})
+        return elevators
+
     def _dna_locations(self) -> "List[str] | None":
         """Where DNA is placed with the Goal options, or None to shuffle it anywhere."""
         if not (self.options.prefer_emmi or self.options.prefer_major_bosses):
@@ -307,6 +329,8 @@ class MetroidDreadWorld(World):
             "pickup_model_style": self.options.pickup_model_style.value,
             # Where the game starts: the patcher uses it, and the tracker rebuilds the logic from it.
             "starting_locations": [self.starting_location["name"]],
+            # Where each transporter leads (the tracker rewires the logic from it).
+            "transporter_connections": self.transporter_connections,
             "starting_location": {key: self.starting_location[key] for key in ("scenario", "actor")},
             # The Other page: the patcher builds the game they describe.
             **{option: bool(getattr(self.options, option)) for option in (
@@ -381,6 +405,8 @@ class MetroidDreadWorld(World):
                 item.name for item in self.multiworld.precollected_items[self.player]
             ],
             "hints": navigation_hints(self),
+            # open-dread-rando's "elevators": every transporter and teleportal, when transporters are shuffled.
+            "elevators": self._elevator_patches(),
             "dna_hints": dna_hints(self),
         }
 
