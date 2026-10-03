@@ -17,6 +17,7 @@ import asyncio
 import json
 import logging
 import struct
+import time
 import sys
 from enum import IntEnum
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -43,6 +44,12 @@ import Utils
 _GAME_PORT = 6969   # exlaunch's socket server in the game
 _KEEP_ALIVE_INTERVAL = 2.0  # seconds
 _RECONNECT_DELAY = 5.0      # seconds between connection attempts
+_CONNECT_TIMEOUT = 15.0     # seconds to wait for each reply while connecting
+# A connection can go dead without closing: after the game restarts, Ryujinx may keep the old session's
+# socket open. When the game has been silent this long the client asks for its state (it always answers),
+# and gives up on the connection if nothing comes back in _SILENCE_LIMIT.
+_PING_AFTER = 10.0
+_SILENCE_LIMIT = 30.0
 
 
 class _PacketType(IntEnum):
@@ -296,6 +303,9 @@ class _DreadGameException(Exception):
     pass
 
 
+_SEED_MISMATCH = "different seed"
+
+
 class DreadGameInterface:
     """Manages the TCP connection to the exlaunch socket server in Dread."""
 
@@ -310,6 +320,11 @@ class DreadGameInterface:
         self._buffer_size: int = self._BUFFER_SIZE
         self._keepalive_task: Optional[asyncio.Task] = None
         self._read_loop_task: Optional[asyncio.Task] = None
+        self._last_received = 0.0     # time.monotonic() of the last packet from the game
+        self._pinged_at: Optional[float] = None
+        # The opened .apdr's seed (layout UUID); a game running another seed isn't synced with.
+        self.expected_uuid: Optional[str] = None
+        self.game_uuid: Optional[str] = None
 
         # Callbacks set by the context
         self.on_inventory: Optional[Any] = None       # (json_str: str) -> None
@@ -337,11 +352,12 @@ class DreadGameInterface:
             self._writer = writer
             self._request_number = 0
 
-            # Handshake: send interests byte
+            # Handshake: send interests byte. Every reply while connecting has a time limit: a dead
+            # connection (a game session that is gone) accepts the handshake but never answers.
             self.logger.debug("Sending handshake")
             writer.write(self._build_packet(_PacketType.HANDSHAKE, bytes([_INTERESTS_MULTIWORLD])))
             await asyncio.wait_for(writer.drain(), timeout=15)
-            await self._read_response()
+            await self._read_response(timeout=_CONNECT_TIMEOUT)
 
             # Query API details
             self.logger.debug("Querying API details")
@@ -350,7 +366,7 @@ class DreadGameInterface:
                 "RL.Version,RL.BufferSize,tostring(RL.Bootstrap),"
                 "Init.sLayoutUUID,GameVersion)"
             )
-            response = await self._read_response()
+            response = await self._read_response(timeout=_CONNECT_TIMEOUT)
             if response is None:
                 raise _DreadGameException("No API response")
             parts = response.decode("ascii").split(",")
@@ -358,6 +374,9 @@ class DreadGameInterface:
                 raise _DreadGameException(f"Unexpected API response: {response!r}")
             _api_ver, buf_size, _bootstrap, _uuid, game_ver = parts[0], parts[1], parts[2], parts[3], ",".join(parts[4:])
             self._buffer_size = int(buf_size)
+            self.game_uuid = _uuid.strip()
+            if self.expected_uuid and self.game_uuid != self.expected_uuid:
+                raise _DreadGameException(_SEED_MISMATCH)
             self.logger.info(
                 "Connected: API=%s buffer=%s game=%s",
                 _api_ver, buf_size, game_ver.strip()
@@ -370,9 +389,11 @@ class DreadGameInterface:
 
             # Start periodic update
             await self._run_lua('Game.AddSF(2.0, RL.UpdateRDVClient, "")')
-            await self._read_response()
+            await self._read_response(timeout=_CONNECT_TIMEOUT)
 
             # Background tasks
+            self._last_received = time.monotonic()
+            self._pinged_at = None
             loop = asyncio.get_event_loop()
             self._keepalive_task = loop.create_task(self._keepalive_loop())
             self._read_loop_task = loop.create_task(self._read_loop())
@@ -431,12 +452,14 @@ class DreadGameInterface:
         except asyncio.IncompleteReadError as exc:
             raise OSError("Connection closed") from exc
 
-    async def _read_response(self) -> Optional[bytes]:
+    async def _read_response(self, timeout: Optional[float] = None) -> Optional[bytes]:
         if self._reader is None:
             return None
-        # No timeout on the packet-type byte — game may be silent for long stretches
-        # between events (room transitions, item pickups). Randovania does the same.
-        raw = await self._read_exactly(1, timeout=None)
+        # By default no timeout on the packet-type byte: the game may be silent for long stretches
+        # between events (room transitions, item pickups). The keep-alive loop notices a dead game.
+        raw = await self._read_exactly(1, timeout=timeout)
+        self._last_received = time.monotonic()
+        self._pinged_at = None
         return await self._parse_packet(raw[0])
 
     async def _parse_packet(self, ptype: int) -> Optional[bytes]:
@@ -497,14 +520,14 @@ class DreadGameInterface:
         for chunk in BOOTSTRAP_CHUNKS:
             if current and len(current) + len(chunk) + 1 > self._buffer_size:
                 await self._run_lua(current)
-                await self._read_response()
+                await self._read_response(timeout=_CONNECT_TIMEOUT)
                 current = ""
             if current:
                 current += ";"
             current += chunk
         if current:
             await self._run_lua(current)
-            await self._read_response()
+            await self._read_response(timeout=_CONNECT_TIMEOUT)
 
     async def _keepalive_loop(self) -> None:
         while self.is_connected():
@@ -513,6 +536,14 @@ class DreadGameInterface:
                 if self._writer:
                     self._writer.write(self._build_packet(_PacketType.KEEP_ALIVE, None))
                     await asyncio.wait_for(self._writer.drain(), timeout=15)
+                silent = time.monotonic() - self._last_received
+                if self._pinged_at is None and silent > _PING_AFTER:
+                    self._pinged_at = time.monotonic()
+                    await self._run_lua("RL.GetGameStateAndSend()")   # answered with the game state
+                elif self._pinged_at is not None and time.monotonic() - self._pinged_at > _SILENCE_LIMIT:
+                    self.logger.warning("The game stopped answering (it was probably restarted); reconnecting.")
+                    self.disconnect()
+                    return
             except asyncio.CancelledError:
                 return
             except Exception as exc:
@@ -607,6 +638,9 @@ class MetroidDreadContext(CommonContext):
         patch = read_patch_file(path)
         self.patch = patch
         self.auth = self.username = patch["player_name"]
+        self.game_interface.expected_uuid = patch.get("layout_uuid")
+        if self.game_interface.is_connected() and self.game_interface.game_uuid != patch.get("layout_uuid"):
+            self.game_interface.disconnect()          # it's running another seed: re-check
         logger.info("Opened patch for %s (seed %s).", patch["player_name"], patch["seed"])
         if self.ui and self.ui.patch_tab:
             self.ui.patch_tab.refresh()
@@ -937,7 +971,16 @@ class MetroidDreadContext(CommonContext):
                 error = await self.game_interface.connect(self.game_ip)
                 if error:
                     # Say it once, not every few seconds while the game isn't running.
-                    if error != last_error:
+                    if error != last_error and error.endswith(_SEED_MISMATCH):
+                        mods = Utils.persistent_load().get("metroid_dread", {}).get("mods_dir")
+                        logger.warning(
+                            "Metroid Dread is running a different seed than the opened .apdr (%s's), so the "
+                            "client won't sync with it. Patch the game with this .apdr and start it again%s. "
+                            "If you already did, the emulator is loading the mod from another folder.",
+                            self.patch["player_name"] if self.patch else "?",
+                            f" (the client last patched into {mods})" if mods else "")
+                        last_error = error
+                    elif error != last_error:
                         logger.info("Waiting for Metroid Dread at %s (%s). Start the game with the mod "
                                     "enabled; the client keeps trying.", target, error)
                         last_error = error

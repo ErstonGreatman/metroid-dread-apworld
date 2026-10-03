@@ -121,3 +121,25 @@ again, and any items you missed are delivered.
 - Reloading a checkpoint can bring back pickups you already collected, and the client gives you items again that the
   reload took away. This is expected, and the same as in Randovania.
 - Stuck? Every Save Station can warp you back to where the game started.
+- If the game shows **Disconnected!** after you restarted it, give the client half a minute: it notices the old
+  connection has gone and connects again. If it still doesn't, close the emulator completely (not only the game)
+  and start it again.
+- If the client says the game is running a **different seed** than the opened `.apdr`, the game didn't load the
+  patch you made: patch again with that `.apdr` (the mods folder must be the one your emulator uses; for a portable
+  Ryujinx, `<ryujinx>/portable/mods/contents/010093801237c000`), start the game again, and begin a new save.
+
+### Door locks
+
+With **Door Locks** changed, doors can have locks the original game doesn't use, some with new shields (a Diffusion
+Beam door's is a red bubble). What opens each:
+
+| Lock | Opened by |
+|---|---|
+| Power Beam | any shot |
+| Charge Beam | a charged shot (or a Power Bomb, with Power Bomb Limitations off) |
+| Wide / Plasma / Wave Beam | a shot with that beam |
+| Diffusion Beam | a charged shot with Diffusion Beam |
+| Missile / Super / Ice / Storm Missile | that missile (Storm Missile: a full volley, 3 missiles) |
+| Bomb / Cross Bomb / Power Bomb | that bomb, from Morph Ball |
+| Grapple Beam | pulling it off with Grapple Beam |
+| Access Permanently Closed | nothing: find another way around |
