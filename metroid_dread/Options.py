@@ -329,8 +329,16 @@ class FlashShiftUpgradeAmount(Range):
     default = 1
 
 
+class FlashShiftUpgradeRequiresMainItem(DefaultOnToggle):
+    """
+    Flash Shift Upgrade expansions only work once you have Flash Shift, as in Randovania. Off: each one also gives
+    Flash Shift.
+    """
+    display_name = "Flash Shift Upgrades require Flash Shift"
+
+
 class FlashShiftUpgradeCount(Range):
-    """How many Flash Shift Upgrade expansions are in the pool (none by default). They only work once you have Flash Shift."""
+    """How many Flash Shift Upgrade expansions are in the pool (none by default)."""
     display_name = "Flash Shift Upgrade expansions"
     range_start = 0
     range_end = 20
@@ -627,6 +635,7 @@ class MetroidDreadOptions(PerGameCommonOptions, TrickOptions, PickupOptions, Lig
     flash_shift_upgrades_included: FlashShiftUpgradesIncluded
     flash_shift_upgrade_amount: FlashShiftUpgradeAmount
     flash_shift_upgrade_count: FlashShiftUpgradeCount
+    flash_shift_upgrade_requires_main_item: FlashShiftUpgradeRequiresMainItem
     speed_booster_upgrade_count: SpeedBoosterUpgradeCount
     starting_energy_tanks: StartingEnergyTanks
     shuffled_energy_tanks: ShuffledEnergyTanks
@@ -648,6 +657,7 @@ dread_option_groups = [
                                 PowerBombAmmo, PowerBombTankAmmo, PowerBombTankCount, MissileTankAmmo,
                                 MissileTankCount, MissilePlusTankAmmo, MissilePlusTankCount,
                                 FlashShiftUpgradesIncluded, FlashShiftUpgradeAmount, FlashShiftUpgradeCount,
+                                FlashShiftUpgradeRequiresMainItem,
                                 SpeedBoosterUpgradeCount, StartingEnergyTanks, ShuffledEnergyTanks,
                                 StartingEnergyParts, ShuffledEnergyParts]
                 + [cls for _, cls in PROGRESSIVE_OPTIONS.values()] + [field.type for field in fields(PickupOptions)

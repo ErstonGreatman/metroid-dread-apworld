@@ -232,11 +232,16 @@ class PickupPoolPage:
             if key == "flash":
                 box.add_widget(_label("Flash Shift Upgrades allow you to flash one additional time (for each upgrade "
                                       "collected) after the first before Aeion must recharge. The vanilla game allows "
-                                      "for 2 flashes after the first. They only work once you have Flash Shift.",
-                                      theme_text_color="Secondary"))
+                                      "for 2 flashes after the first.", theme_text_color="Secondary"))
             box.add_widget(_row(self._number(ammo), _label(unit, size_hint_x=None, width=dp(170),
                                                            pos_hint={"center_y": 0.5}),
                                 self._number(count), _label("pickups", pos_hint={"center_y": 0.5})))
+            if key == "flash":
+                option = self.tab.options["flash_shift_upgrade_requires_main_item"]
+                row = self.tab._checkbox_row("flash_shift_upgrade_requires_main_item", option,
+                                             self.saved.get("flash_shift_upgrade_requires_main_item", option.default))
+                row.children[0].text = "Requires the main item to work?"   # Randovania's wording
+                box.add_widget(row)
             summary = _label(" ", theme_text_color="Secondary")
             box.add_widget(summary)
             self.summaries[key] = summary
@@ -266,19 +271,23 @@ class PickupPoolPage:
             f"That's {total - LOCATIONS} too many: Missile Tanks will be left out to make room.")
 
         value = self._value
+        # Each box: what it gives, what the rest give, and the most you can have at once (the game's
+        # capacity), as Randovania's boxes say.
         missiles = value("starting_missiles")
         tanks = value("missile_tank_ammo") * value("missile_tank_count")
         plus = value("missile_plus_tank_ammo") * value("missile_plus_tank_count")
-        self.summaries["missiles"].text = (f"For a total of {tanks} Missiles from this source.\n"
-                                           f"{missiles + plus} Missiles will be provided from other sources.")
-        self.summaries["missiles_plus"].text = (f"For a total of {plus} Missiles from this source.\n"
-                                                f"{missiles + tanks} Missiles will be provided from other sources.")
-        self.summaries["power_bombs"].text = (
-            f"For a total of {value('power_bomb_tank_ammo') * value('power_bomb_tank_count')} Power Bombs from this "
-            f"source.\n{value('power_bomb_ammo')} Power Bombs will be provided from other sources.")
+        power_bombs = value("power_bomb_tank_ammo") * value("power_bomb_tank_count")
         flash = value("flash_shift_upgrade_amount") * value("flash_shift_upgrade_count")
-        self.summaries["flash"].text = (f"For a total of {flash} Flash Shift Upgrades from this source."
-                                        if value("flash_shift_upgrade_count") else "No expansions will be created.")
+        for key, count, own, others, unit, capacity in (
+                ("missiles", "missile_tank_count", tanks, missiles + plus, "Missiles", 999),
+                ("missiles_plus", "missile_plus_tank_count", plus, missiles + tanks, "Missiles", 999),
+                ("power_bombs", "power_bomb_tank_count", power_bombs, value("power_bomb_ammo"), "Power Bombs", 99),
+                ("flash", "flash_shift_upgrade_count", flash, value("flash_shift_upgrades_included"),
+                 "Flash Shift Upgrades", 999)):
+            self.summaries[key].text = (
+                "No expansions will be created." if not value(count) else
+                f"For a total of {own} {unit} from this source.\n{others} {unit} will be provided from other "
+                f"sources.\n{min(own + others, capacity)} {unit} is the maximum you can have at once.")
 
     # ── Progressive items ────────────────────────────────────────────────────────
 

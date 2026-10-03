@@ -102,6 +102,7 @@ class _RuleBuilder:
         self.power_bomb_tank_ammo = options.power_bomb_tank_ammo.value
         self.flash_upgrades_included = options.flash_shift_upgrades_included.value
         self.flash_upgrade_amount = options.flash_shift_upgrade_amount.value
+        self.flash_upgrades_need_flash = bool(options.flash_shift_upgrade_requires_main_item.value)
         self.energy_per_tank = world.options.energy_per_tank.value
         self.immediate_parts = bool(world.options.immediate_energy_parts.value)
         self.damage_strictness = DamageStrictness.multipliers[world.options.damage_strictness.value]
@@ -145,9 +146,13 @@ class _RuleBuilder:
                 return 0
             return self.power_bomb_ammo + self.power_bomb_tank_ammo * state.count("Power Bomb Tank", p)
         if key == "Flash Shift Upgrade":
-            if not state.has("Flash Shift", p):
+            # The upgrades Flash Shift comes with; the expansions too unless they work without it (then they
+            # count on their own, as in Randovania's logic).
+            has_flash = state.has("Flash Shift", p)
+            if not has_flash and self.flash_upgrades_need_flash:
                 return 0
-            return self.flash_upgrades_included + self.flash_upgrade_amount * state.count(key, p)
+            return ((self.flash_upgrades_included if has_flash else 0)
+                    + self.flash_upgrade_amount * state.count(key, p))
         return state.count(key, p)
 
     def energy(self, state: CollectionState) -> int:

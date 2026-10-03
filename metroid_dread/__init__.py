@@ -356,6 +356,7 @@ class MetroidDreadWorld(World):
             **{option: getattr(self.options, option).value for option in (
                 "power_bomb_ammo", "power_bomb_tank_ammo", "missile_tank_ammo", "missile_plus_tank_ammo",
                 "flash_shift_upgrades_included", "flash_shift_upgrade_amount")},
+            "flash_shift_upgrade_requires_main_item": bool(self.options.flash_shift_upgrade_requires_main_item),
             "expansion_counts": self.expansion_counts(),
             # Lights: the regions whose lights are removed (cosmetic).
             "disabled_lights": [region for option, region in LIGHTS_OPTIONS.items() if getattr(self.options, option)],

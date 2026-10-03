@@ -216,7 +216,10 @@ def _amounts(slot_data: Dict[str, Any]) -> Dict[str, List[Tuple[str, int]]]:
         # Flash Shift comes with Flash Shift Upgrades (extra flashes in a row), as in Randovania.
         "Flash Shift":           [("ITEM_GHOST_AURA", 1),
                                   ("ITEM_UPGRADE_FLASH_SHIFT_CHAIN", get("flash_shift_upgrades_included", 2))],
-        "Flash Shift Upgrade":   [("ITEM_UPGRADE_FLASH_SHIFT_CHAIN", get("flash_shift_upgrade_amount", 1))],
+        # Unless they require it, Flash Shift Upgrades also give Flash Shift (Randovania's patch data).
+        "Flash Shift Upgrade":   [("ITEM_UPGRADE_FLASH_SHIFT_CHAIN", get("flash_shift_upgrade_amount", 1))]
+                                 + ([] if get("flash_shift_upgrade_requires_main_item", True)
+                                    else [("ITEM_GHOST_AURA", 1)]),
     }
 
 

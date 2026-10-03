@@ -138,7 +138,9 @@ def _build_starting_items(patch: dict) -> dict[str, int]:
         "Missile Tank": {"ITEM_WEAPON_MISSILE_MAX": slot_data.get("missile_tank_ammo", 2)},
         "Missile+ Tank": {"ITEM_WEAPON_MISSILE_MAX": slot_data.get("missile_plus_tank_ammo", 10)},
         "Power Bomb Tank": {"ITEM_WEAPON_POWER_BOMB_MAX": slot_data.get("power_bomb_tank_ammo", 1)},
-        "Flash Shift Upgrade": {"ITEM_UPGRADE_FLASH_SHIFT_CHAIN": slot_data.get("flash_shift_upgrade_amount", 1)},
+        "Flash Shift Upgrade": {"ITEM_UPGRADE_FLASH_SHIFT_CHAIN": slot_data.get("flash_shift_upgrade_amount", 1),
+                                **({} if slot_data.get("flash_shift_upgrade_requires_main_item", True)
+                                   else {"ITEM_GHOST_AURA": 1})},
         "Speed Booster Upgrade": {"ITEM_UPGRADE_SPEED_BOOST_CHARGE": 1},
     }
     for item_name in names:
@@ -146,7 +148,8 @@ def _build_starting_items(patch: dict) -> dict[str, int]:
             continue  # already handled above
         ids = amounts.get(item_name) or _STARTING_ITEM_IDS.get(item_name, {})
         for item_id, qty in ids.items():
-            starting[item_id] = starting.get(item_id, 0) + qty
+            # (an upgrade such as Flash Shift is had once, however many items give it)
+            starting[item_id] = 1 if item_id == "ITEM_GHOST_AURA" else starting.get(item_id, 0) + qty
 
     return starting
 
