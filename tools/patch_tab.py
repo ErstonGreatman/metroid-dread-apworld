@@ -128,6 +128,10 @@ class PatchTab(MDBoxLayout):
             self._set_status("Choose the mods folder.")
             return
         mods_dir = pathlib.Path(mods_text)
+        if mods_dir.name.lower() == patcher.MOD_NAME.lower():
+            # The mod's own folder was chosen: the mods folder is the one it's in.
+            mods_dir = mods_dir.parent
+            self.mods_field.text = str(mods_dir)
 
         Utils.persistent_store(_STORAGE, "romfs", str(romfs))
         Utils.persistent_store(_STORAGE, "mods_dir", str(mods_dir))
