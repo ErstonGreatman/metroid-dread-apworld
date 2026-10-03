@@ -37,7 +37,7 @@ On the Metroid Dread Client's **Options** tab, enter your player name, choose yo
 The options are grouped into categories like Randovania's (Trick Level, Generation, Hints, Location Pool, Goal, Pickup Pool, Transporters, Starting Area, Door Locks, Energy, Other, Lights).
 Its **Preset** menu fills everything in at once: **Everything shuffled** (the defaults), **Prototype E.M.M.I.
 Skip** or **Randovania Starter** (Randovania's own starter settings). The Player Options page offers the same presets. **Manage preset** saves, describes, shares and imports
-your own presets.
+your own presets. It also exports and imports Randovania 11.0.0's `.rdvpreset` files: the settings Randovania has that these options don't (such as April Fools hints) are listed when importing, and an export changes what Randovania doesn't allow (such as progressive items as starting items) and says so.
 The [Player Options page](/games/Metroid%20Dread/player-options) and the Archipelago Launcher's
 **Generate Template Options** make one too.
 

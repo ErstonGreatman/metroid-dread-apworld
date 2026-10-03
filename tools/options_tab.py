@@ -923,7 +923,8 @@ class OptionsTab(MDBoxLayout):
         actions += [("Copy as text (to share)", self.copy_preset),
                     ("Paste a shared preset", self.paste_preset),
                     ("Export to file", self.export_preset),
-                    ("Import from file", self.import_preset_file)]
+                    ("Export as Randovania preset (.rdvpreset)", self.export_rdvpreset),
+                    ("Import from file (also .rdvpreset)", self.import_preset_file)]
         items = [{"text": text, "on_release": lambda action=action: self._manage(action)} for text, action in actions]
         self._manage_menu = MDDropdownMenu(caller=self.manage_button, items=items, position="bottom")
         self._manage_menu.open()
@@ -1021,12 +1022,51 @@ class OptionsTab(MDBoxLayout):
         pathlib.Path(path).write_text(yaml.safe_dump(document, sort_keys=False, allow_unicode=True), encoding="utf-8")
         self.status.text = f"Exported the preset to {path}"
 
+    def export_rdvpreset(self) -> None:
+        """The form as a Randovania 11.0.0 preset file, which Randovania's Import preset can open."""
+        from worlds.metroid_dread.RdvPreset import RDV_FILE, to_rdvpreset
+        document = self._shared_preset()
+        if document is None:
+            return
+        rdvpreset, notes = to_rdvpreset(document["options"], document["name"], document["description"])
+        suggest = re.sub(r'[\\/:*?"<>|]', "_", document["name"]) + RDV_FILE
+        path = Utils.save_filename("Export Randovania preset", (("Randovania preset", (RDV_FILE,)),),
+                                   suggest=suggest)
+        if not path:
+            return
+        if not path.lower().endswith(RDV_FILE):
+            path += RDV_FILE
+        pathlib.Path(path).write_text(json.dumps(rdvpreset, indent=4), encoding="utf-8")
+        self.status.text = (f"Exported the preset for Randovania to {path}"
+                            + (". Changed to fit Randovania: " + "; ".join(notes) if notes else ""))
+
     def import_preset_file(self) -> None:
         path = Utils.open_filename("Import preset", (("Metroid Dread preset", (PRESET_FILE,)),
+                                                     ("Randovania preset", (".rdvpreset",)),
                                                      ("Player YAML", (".yaml", ".yml"))))
-        if path:
+        if not path:
+            return
+        if path.lower().endswith(".rdvpreset"):
+            self._import_rdvpreset(path)
+        else:
             self._import(lambda: yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8-sig")),
                          pathlib.Path(path).stem)
+
+    def _import_rdvpreset(self, path: str) -> None:
+        """A Randovania preset file's settings as one of the player's presets; says which didn't fit."""
+        from worlds.metroid_dread.RdvPreset import from_rdvpreset
+        try:
+            name, description, values, notes = from_rdvpreset(
+                json.loads(pathlib.Path(path).read_text(encoding="utf-8-sig")))
+        except Exception as exc:
+            self.status.text = f"That isn't a Randovania Metroid Dread preset: {exc}"
+            return
+        description = re.sub(r"<br\s*/?>", "\n", description)
+        self._import(lambda: {"game": GAME, "name": name, "description": description, "options": values},
+                     pathlib.Path(path).stem)
+        if notes and self.status.text.startswith("Imported"):
+            self.status.text += (" These Randovania settings have no option here and weren't imported: "
+                                 + "; ".join(notes) + ".")
 
     def _import(self, read: Callable[[], Any], fallback_name: str) -> None:
         """Add the preset that read() returns to the player's own, and choose it."""

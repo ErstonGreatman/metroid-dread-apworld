@@ -486,6 +486,7 @@ def export(randovania_dir: str) -> dict:
 
     transporters = [{
         "name": area_name(n),
+        "node": n.name,          # Randovania's node, for .rdvpreset files' excluded transporters
         "region": region_id[find(n.node_index)],
         "rule": connection_rule(n),
         "default": area_name(default_target[n.node_index]),
