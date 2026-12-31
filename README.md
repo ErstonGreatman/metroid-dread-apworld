@@ -244,7 +244,7 @@ filler, so nothing important is ever behind a trick the player hasn't enabled.
 
 ## About this project
 
-This project was built with [Claude Code](https://claude.ai/code) — partially as an experiment to see what was possible, and partially because Metroid Dread didn't have an Archipelago world and we wanted to play it with friends.
+This project was built with [Claude Code](https://claude.ai/code) — partially as an experiment to see what was possible (because I originally started toying with it when Claude Code was fairly new at least to me), and partially because Metroid Dread didn't have an Archipelago world and we wanted to play it with friends.
 
 It started from a design document that laid out the item pool, location list, logic rules and client architecture before any code was written. Everything from the world logic to the client app to the GitHub Actions release pipeline was developed from there.
 
